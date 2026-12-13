@@ -7,7 +7,7 @@ local realPrint = print
 -- Widget methods LeanPad may call. Any other PascalCase name errors, so a misspelt method fails the
 -- specs; lowercase data fields read as nil, as on real frames.
 local NO_OP_METHODS = {
-	"SetSize", "SetWidth", "SetHeight", "SetJustifyH", "SetToplevel", "SetClampedToScreen", "SetMovable", "RegisterForDrag",
+	"SetWidth", "SetHeight", "SetJustifyH", "SetToplevel", "SetClampedToScreen", "SetMovable", "RegisterForDrag",
 	"SetThickness", "AddMaskTexture", "SetBlendMode", "SetBackdrop", "SetBackdropBorderColor", "StartMoving", "StopMovingOrSizing",
 	"SetAllPoints", "SetDrawSwipe", "SetFont", "SetNormalFontObject", "SetHighlightFontObject", "SetDisabledFontObject",
 	"SetNormalAtlas", "SetHighlightAtlas", "SetSpacing", "SetDegrees", "SetScaleFrom", "SetScaleTo",
@@ -44,12 +44,16 @@ function Widget:EnableMouse(enabled) self.mouse = enabled end
 function Widget:EnableMouseWheel(enabled) self.wheel = enabled end
 function Widget:EnableKeyboard(enabled) self.keyboard = enabled end
 function Widget:GetCenter() return self.cx or 0, self.cy or 0 end
+function Widget:SetSize(width, height) self.width, self.height = width, height end
 function Widget:GetWidth() return self.width or 0 end
 function Widget:GetHeight() return self.height or 0 end
 function Widget:GetEffectiveScale() return self.effectiveScale or 1 end
-function Widget:SetText(text) self.text = text end
+function Widget:SetText(text)
+	self.text = text
+	if self.scripts.OnTextChanged then self:Fire("OnTextChanged", false) end
+end
 -- Like the client's, which rejects anything but a number for alpha.
-function Widget:SetTextColor(r, g, b, a) assert(a == nil or type(a) == "number", "bad argument #4 to 'SetTextColor'") end
+function Widget:SetTextColor(r, g, b, a) assert(a == nil or type(a) == "number", "bad argument #4 to 'SetTextColor'") self.textColor = { r, g, b, a } end
 function Widget:GetText() return self.text end
 -- Losing focus fires OnEditFocusLost, as on a real EditBox.
 function Widget:ClearFocus() if self.scripts.OnEditFocusLost then self.scripts.OnEditFocusLost(self) end end
@@ -125,7 +129,11 @@ function Widget:Show() self:SetShown(true) end
 function Widget:Hide() self:SetShown(false) end
 function Widget:CreateTexture() return newWidget("Texture", nil, self) end
 function Widget:CreateFontString() return newWidget("FontString", nil, self) end
-function Widget:CreateLine() return newWidget("Line", nil, self) end
+function Widget:CreateLine(_, layer)
+	local line = newWidget("Line", nil, self)
+	line.layer = layer
+	return line
+end
 function Widget:SetBackdropColor(...) self.backdropColor = { ... } end
 function Widget:SetFontObject(font) self.font = font end
 function Widget:GetTextWidth() return 40 end
@@ -229,7 +237,7 @@ function M.reset()
 	}
 	M.state = w
 
-	LeanPadDB, LeanPadCharDB = nil, nil
+	LeanPadDB, LeanPadCharDB, LeanPadCursorPicker = nil, nil, nil
 	LeanPadControllerFrame, LeanPadCrossbar, LeanPadDialogue, LeanPadPartyRing = nil, nil, nil, nil
 	C_GamepadUI, InputUtil, GamepadMode, GamepadMainActionBarFrame, GamepadActionBarBindingUtil, C_CVar, hooksecurefunc = nil, nil, nil, nil, nil, nil, nil
 	SLASH_LEANPAD1 = nil
@@ -237,6 +245,7 @@ function M.reset()
 	StaticPopupDialogs = {}
 	UISpecialFrames = {}
 	UIParent = newWidget("Frame", "UIParent")
+	UIParent:SetSize(1920, 1080)
 	NONE, OFF, ALWAYS, ACCEPT, CANCEL = "None", "Off", "Always", "Accept", "Cancel"
 	UNBIND, NOT_BOUND, KEY_BINDINGS = "Unbind Key", "Not Bound", "Key Bindings"
 	BINDING_HEADER_MOVEMENT, BINDING_HEADER_ACTIONBAR, BINDING_HEADER_OTHER = "Movement", "Action Bar", "Other"
@@ -302,7 +311,8 @@ function M.reset()
 		IsActionInRange = function(slot) return action(slot).inRange end,
 		GetActionText = function(slot) return action(slot).text end,
 	}
-	GetActionInfo = function(slot) return action(slot).kind, action(slot).id end
+	GetActionInfo = function(slot) return action(slot).kind, action(slot).id, action(slot).subtype end
+	C_MountJournal = { GetMountInfoByID = function(id) if id == 1577 then return "Test mount", 12345 end end }
 	-- Spells lit by a proc, in w.procs.
 	C_SpellActivationOverlay = { IsSpellOverlayed = function(id) return w.procs[id] == true end }
 	-- Spells and items pick up unless their id is in w.unavailable, as the client gives nothing for one the character lacks.
@@ -312,7 +322,7 @@ function M.reset()
 		w.cursor = kind
 		table.insert(w.pickups, { kind, id })
 	end
-	C_Spell = { GetSpellName = function(id) return "spell:" .. id end, PickupSpell = function(id) pickup("spellID", id) end }
+	C_Spell = { IsSpellHarmful = function(id) return id == 20271 end, IsSpellHelpful = function(id) return id == 642 end, GetSpellName = function(id) return "spell:" .. id end, PickupSpell = function(id) pickup("spellID", id) end }
 	-- Forms in w.forms, each { spell, icon }, the one taken in w.form (0 for none), and stealth in w.stealthed.
 	GetNumShapeshiftForms = function() return #w.forms end
 	GetShapeshiftForm = function() return w.form end
@@ -354,7 +364,7 @@ function M.reset()
 	end
 	GetCursorInfo = function() return w.cursor end
 	ClearCursor = function()
-		w.cursor = nil
+		w.cursor, w.heldAction = nil, nil
 		w.cleared = w.cleared + 1
 	end
 	C_SpellBook = {
@@ -403,9 +413,25 @@ function M.reset()
 	-- A placement takes what the cursor holds, unless w.refusePlace has the client refuse it and leave the cursor be.
 	PlaceAction = function(slot)
 		table.insert(w.placed, slot)
+		if w.heldAction then
+			if w.refusePlace or w.refusedSlot == slot then return end
+			w.actions[slot], w.heldAction = w.heldAction, w.actions[slot]
+			w.cursor = w.heldAction and "action" or nil
+			return
+		end
+		if w.simulateBars and not w.refusePlace then
+			assert(w.actions[slot] == nil, "assistant tried to overwrite an action")
+			local s = w.spellBook[w.pickups[#w.pickups][2]]
+			w.actions[slot] = { kind = "spell", id = s.spellID or s.actionID }
+		end
 		if not w.refusePlace then w.cursor = nil end
 	end
-	PickupAction = function(slot) table.insert(w.pickups, { "action", slot }) end
+	PickupAction = function(slot, keep)
+		table.insert(w.pickups, { "action", slot })
+		if not w.simulateBars or w.refusePickup or (not keep and w.refuseRemoval == slot) then return end
+		w.heldAction, w.cursor = w.actions[slot], "action"
+		if not keep or w.ignoreKeep then w.actions[slot] = nil end
+	end
 	IsAltKeyDown = function() return w.held.alt end
 	IsControlKeyDown = function() return w.held.ctrl end
 	IsShiftKeyDown = function() return w.held.shift end
@@ -567,7 +593,11 @@ function M.reset()
 	GetCVar = function(name) return w.cvars[name] end
 	SetCVar = function(name, value) w.cvars[name] = value end
 	GetBindingAction = function(key) return w.bindings[key] or "" end
-	SetBinding = function(key, action) w.bindings[key] = action end
+	SetBinding = function(key, action)
+		if w.refuseBinding then return false end
+		w.bindings[key] = action
+		return true
+	end
 	ATTRIBUTE_NOOP = ""
 	-- State drivers by state name, each with its frame and macro conditions.
 	w.stateDrivers = {}
@@ -582,6 +612,8 @@ function M.reset()
 		end
 	end
 	SaveBindings = function(set) table.insert(w.saved, set) end
+	UnitClass = function() return w.class or "Priest", "PRIEST" end
+	C_GameRules = { IsMultiActionBarVisibilityForced = function() return w.forcedBars end }
 	GetActionBarToggles = function() return unpack(w.barsShown) end
 	GetCurrentBindingSet = function() return w.bindingSet end
 	GetBindingText = function(key) return w.glyphs[key] or ("text:" .. key) end
@@ -612,6 +644,14 @@ function M.reset()
 	Settings = {
 		VarType = { Boolean = "boolean", String = "string", Number = "number" },
 		ACTION_BAR_CATEGORY_ID = 9,
+		GetValue = function(key) return w.barsShown[tonumber(key:match("^PROXY_SHOW_ACTIONBAR_(%d)$")) - 1] end,
+		SetValue = function(key, value)
+			assert(not w.combat)
+			local id = tonumber(key:match("^PROXY_SHOW_ACTIONBAR_(%d)$"))
+			if id == w.refuseBar then error("blocked") end
+			w.barsShown[id - 1] = value
+			M.trigger("ActionBarShownSettingUpdated")
+		end,
 		KEYBINDINGS_CATEGORY_ID = 7,
 		RegisterVerticalLayoutCategory = function(name)
 			w.categoryName = name

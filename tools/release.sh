@@ -27,11 +27,12 @@ if [ -z "$notes" ]; then
 fi
 printf '%s\n' "$notes" > "$out/notes.md"
 
-# Interface 120105 is game version 12.1.5, and 16001 is Forever's 1.60.1. The TOC lists retail first.
+# The first six-digit interface is live Retail. Skip additional Retail PTR
+# interfaces and match Forever's five-digit interface independently.
 game_version() { echo "$(($1 / 10000)).$(($1 / 100 % 100)).$(($1 % 100))"; }
 interfaces="$(grep -m1 '^## Interface:' "$toc" | grep -oE '[0-9]+')"
-game="$(game_version "$(sed -n 1p <<< "$interfaces")")"
-forever="$(game_version "$(sed -n 2p <<< "$interfaces")")"
+game="$(game_version "$(awk 'length == 6 {print; exit}' <<< "$interfaces")")"
+forever="$(game_version "$(awk 'length == 5 {print; exit}' <<< "$interfaces")")"
 project="$(grep -m1 '^## X-Curse-Project-ID:' "$toc" | tr -dc '0-9')"
 
 # A version with a suffix, such as 0.7.0-beta.1, is a beta for Forever only, so it never reaches retail players.

@@ -1,92 +1,62 @@
-# LeanPad: play World of Warcraft with a controller
+![LeanPad for World of Warcraft · Bind, customize and practice with a controller](https://raw.githubusercontent.com/tamuir/LeanPad/main/docs/images/leanpad-banner.png)
 
-**Play WoW with an Xbox or PlayStation controller**, on retail and WoW: Forever. One-click gamepad setup, a visual controller editor that binds spells to buttons, a crossbar of three action-bar layers, party targeting, and quests and NPC dialogue answered from the pad. Light, combat-safe, and built on Blizzard's own gamepad support.
+# LeanPad for World of Warcraft
 
-**On WoW: Forever?** Turn off Blizzard's Gamepad UI for the full experience. [See what changes](#wow-forever).
+**Play WoW with an Xbox or PlayStation controller.** LeanPad maps your buttons to WoW action bars, shows the spell on each combination and helps you set up a crossbar that fits your screen. Keep your existing gamepad layout or start with trigger layers.
 
-WoW already has a full gamepad layer built in: controller buttons are ordinary key bindings, the triggers can act as Shift and Ctrl, and there is a native gamepad cursor and soft targeting. LeanPad configures that layer for you instead of rebuilding it. Your actions stay on Blizzard's own action bars, so Blizzard draws the cooldowns, glows and range, and your layout keeps working if you turn the addon off. It works with Blizzard's bars, ElvUI or any other bar addon.
+![LeanPad visual controller editor showing a PlayStation Circle binding for Death Grip and the same button on other layers](https://raw.githubusercontent.com/tamuir/LeanPad/main/docs/images/controller-editor.png)
 
-## New in 0.9.3
+*This Blood Death Knight uses a custom layout. Press a button in the editor to trace its action, compare layers and see the exact WoW bar slot.*
 
-- **No more "bindings changed" pop-up when you disconnect the controller**, with nothing changed. Playing without one no longer empties your profile's bindings either.
-- **No more Lua error on clicking a line in the dialogue window** that the game had just dropped.
+## How to set up a WoW controller
 
-Earlier releases: see the [changelog](https://github.com/tamuir/LeanPad/blob/main/CHANGELOG.md).
+![Setup guide · /lp setup](https://raw.githubusercontent.com/tamuir/LeanPad/main/docs/images/label-setup.png)
 
-## Quests and NPC dialogue from the pad
+1. Connect your controller and log in. Disable ConsolePort first if you use it. Both addons manage gamepad bindings.
+2. Type **`/lp setup`**. Keep your current bindings or choose defaults. Defaults replace controller bindings and use LT and RT on Xbox or L2 and R2 on PlayStation.
+3. Check the required action bars. With defaults, Base uses Bar 1, the triggers use Bars 2 and 3, and both together use Bar 4. **Review fix** previews disabled Blizzard bars. If ElvUI, Dominos or Bartender4 manages them, check that addon's settings.
+4. Choose **Review buttons** to fill a free slot, then **Start practice** to check the combination with editing locked.
 
-LeanPad's own dialogue window, made for reading: the NPC in 3D beside their words, rewards as tiles in their quality's colour, and A, B and the D-pad to answer. A, B, X and Y also press the buttons of Blizzard's pop-ups, the dungeon queue and ready checks.
+![Setup guide checking controller input, action bars and free buttons for each layer](https://raw.githubusercontent.com/tamuir/LeanPad/main/docs/images/character-setup.png)
 
-![LeanPad's dialogue window: an NPC in 3D beside their words](https://raw.githubusercontent.com/tamuir/LeanPad/main/docs/images/dialogue-npc.png)
+## Bind spells without guessing which slot to use
 
-![LeanPad's dialogue window offering a quest](https://raw.githubusercontent.com/tamuir/LeanPad/main/docs/images/dialogue-quest.png)
+![Smart Binding Assistant · /lp sba](https://raw.githubusercontent.com/tamuir/LeanPad/main/docs/images/label-assistant.png)
 
-![A pop-up with LeanPad's A and B prompts](https://raw.githubusercontent.com/tamuir/LeanPad/main/docs/images/popup.png)
+Open **`/lp sba`** for the Smart Binding Assistant. Start with a spell or choose an empty button. Preview the proposed combination, move it to another free position or skip it. Confirm one placement at a time, then choose **Next**, **Undo** or **Finish and practice**.
 
-## Easy binding setup
+![Smart Binding Assistant showing Mind Freeze on Triangle with Action Bar 1 slot 4 as the proposed destination](https://raw.githubusercontent.com/tamuir/LeanPad/main/docs/images/binding-assistant.png)
 
-Press a button on your pad and see what it does on every layer. Pick a spell or macro straight from your spellbook and LeanPad puts it on the button for you.
+The assistant uses existing bindings and skips occupied or shared controller slots. A spell you add also appears on every bar or keyboard shortcut using that WoW slot. To replace an action, assign a macro or swap two spells, use the **`/lp`** editor.
 
-![The LeanPad controller editor](https://raw.githubusercontent.com/tamuir/LeanPad/main/docs/images/easy-binding-setup.png)
+## Customize your crossbar
 
-![The LeanPad editor's Change action menu listing Guardian spells](https://raw.githubusercontent.com/tamuir/LeanPad/main/docs/images/easy-binding-mapping.png)
+![Crossbar editor · /lp edit](https://raw.githubusercontent.com/tamuir/LeanPad/main/docs/images/label-crossbar.png)
 
-## Easy to understand settings
+![Diamond crossbar in WoW with ability icons arranged like the D-pad and face buttons](https://raw.githubusercontent.com/tamuir/LeanPad/main/docs/images/diamond-crossbar.png)
 
-Layer buttons, which pad to use, Xbox or PlayStation labels, the cursor, the crossbar and soft targeting on the *Controls* tab, and the dialogue window and pop-ups on the *Dialogue* tab, all next to the editor. Hover the (i) after any setting to see what it does.
+Open **`/lp edit`** to try seven layouts. Change the spacing, resize a group or move individual buttons with the D-pad. **Cancel** restores the starting layout. You can also hide the crossbar and keep your existing action bar display.
 
-![The LeanPad settings page on its Controls tab](https://raw.githubusercontent.com/tamuir/LeanPad/main/docs/images/easy-to-understand-settings.png)
+## Play from the couch
 
-![The Dialogue tab of LeanPad's settings](https://raw.githubusercontent.com/tamuir/LeanPad/main/docs/images/settings-dialogue.png)
+![Settings · /lp settings](https://raw.githubusercontent.com/tamuir/LeanPad/main/docs/images/label-settings.png)
 
-## Crossbar layouts
+In **`/lp settings`**, use the shoulders to switch sections.
 
-Seven styles, picked from *View* on the settings page. The square grid sits under your character and swaps as you hold a layer button; square rows show every layer at once, one row each, the held one in front.
+- **Accessibility** offers larger windows, higher contrast, reduced motion and suggestions that favor fewer held buttons.
+- **Targeting** offers tank, melee, ranged and healer presets, plus party targeting with a third layer.
+- **Cursor** lets you click WoW menus. **Dialogue** adds controller prompts for quests, rewards and supported pop-ups.
+- **Crossbar** includes an optional utility wheel that shows four existing face-button actions while you hold a layer outside combat.
+- **Profiles** let you save layouts and link them to specializations.
 
-![The square grid crossbar under the character](https://raw.githubusercontent.com/tamuir/LeanPad/main/docs/images/layout-square-grid.png)
+![LeanPad quest dialogue with rewards and PlayStation button prompts](https://raw.githubusercontent.com/tamuir/LeanPad/main/docs/images/dialogue-quest.png)
 
-![The square rows crossbar, one row per layer](https://raw.githubusercontent.com/tamuir/LeanPad/main/docs/images/layout-square-one-per-layer.png)
+## Compatibility and help
 
-## Features
+![Help and recovery · /lp setup](https://raw.githubusercontent.com/tamuir/LeanPad/main/docs/images/label-help.png)
 
-- **One-click setup.** Turns on the gamepad, makes the triggers your layer buttons, sets the cursor clicks and gamepad soft targeting, and binds the controller to Action Bars 1 to 4. An existing controller layout is kept unless you choose otherwise, and *Undo setup* puts everything back.
-- **Three crossbar layers.** Hold LT, RT or both to reach a full D-pad and face-button set on its own action bar. Layer buttons only switch layers, as in FFXIV.
-- **Binds per form and stance.** The Base layer is Action Bar 1, which swaps with your form or stance, so Cat Form, Bear Form, Prowl and Moonkin Form each get their own buttons. The *Base* picker next to the controller name in the editor lets you set up any form you have shifted into once, without shifting. The LT and RT layers are the same in every form; put a `[form:N]` macro there for a per-form button.
-- **Controller editor.** A drawing of your PlayStation or Xbox pad with every button labelled. Press a button to see and change what it does.
-- **Crossbar HUD.** Your controller actions in controller-shaped clusters with cooldowns and charges. Drag, size and snap the whole bar, each set or each button.
-- **Show empty buttons.** Optionally draws every button in the layout as a faint socket before anything is bound. On by default on Forever.
-- **Dialogue window.** Talk to NPCs and do quests from the pad: A confirms, B backs out, the D-pad chooses a quest, a line or a reward, whose tooltip shows as you pick it, and the bumpers scroll long text. In combat, new conversations open in Blizzard's windows. On by default on Forever; turn it on for retail on the *Dialogue* tab.
-- **Pop-ups from the pad.** A, B, X and Y press a pop-up's buttons, left to right, the dungeon queue and ready checks included. They count as your own clicks, so entering a dungeon works.
-- **Play styles.** Tank, Melee, Ranged, Healer, or Auto by spec, so your character moves the way your role needs in combat.
-- **Combat-safe.** Bindings and settings are only written out of combat, and nothing runs while you are idle.
+LeanPad uses WoW's native gamepad support. On **WoW Forever**, Blizzard's Gamepad UI reserves some buttons and handles conversations. [Compare both modes](https://github.com/tamuir/LeanPad/blob/main/docs/reference.md#wow-forever).
 
-![LeanPad's command icons](https://raw.githubusercontent.com/tamuir/LeanPad/main/tools/preview/Icons.png)
+**Need to undo a change?** Use the assistant's Undo for a spell placement. Use `/lp undo` for the most recent binding reset. [Find the right recovery option](https://github.com/tamuir/LeanPad/blob/main/docs/settings.md#profiles-and-recovery).
 
-## Getting started
-
-Install, log in, and accept the setup prompt. Then type `/lp` to open the editor, or `/lp settings` for the settings page. LeanPad is also in the minimap's addon compartment. On retail, turn on the dialogue window and pop-ups on the settings' *Dialogue* tab.
-
-Using ConsolePort? Turn it off first: both addons manage the gamepad bindings and settings.
-
-## WoW: Forever
-
-Forever has its own controller interface, Blizzard's Gamepad UI, which replaces the action bars and takes over the controller's buttons. LeanPad works with it on or off, but you only get all of LeanPad with it off.
-
-To turn it off, untick *Enable Gamepad UI* in *Options > Gameplay > Gamepad (Alpha)*. The game doesn't let addons change this setting, so LeanPad reminds you when you log in, then offers its layout setup once it's off.
-
-| | Gamepad UI off | Gamepad UI on |
-| --- | --- | --- |
-| Spells on A, B, X and Y on the Base layer | Yes | No, Blizzard keeps those four |
-| Spells on the bumpers, stick clicks, View and Menu | Yes | No, commands only |
-| Commands such as map or bags on the LT and RT layers | Yes | No, spells and macros only |
-| Clicking the crossbar with the mouse | Every view | The Base layer only in views that swap as you hold a layer button |
-| Answering quests with the pad | LeanPad's dialogue window | Blizzard's own |
-| Blizzard's radial menus, controller menu navigation and group targeting | No, use the cursor for windows | Yes |
-
-Your settings and profiles on Forever are separate from retail's.
-
-## Reporting a problem
-
-Found a bug? Report it at https://github.com/tamuir/LeanPad/issues. The form asks for your LeanPad version, controller, bar addon and any Lua error, so it can be tracked down quickly. Reports left in the comments here are easy to miss.
-
-Source and changelog: https://github.com/tamuir/LeanPad
+[Setup guide](https://github.com/tamuir/LeanPad/blob/main/docs/player-guide.md) · [Controller button map](https://github.com/tamuir/LeanPad/blob/main/docs/reference.md#default-layout) · [Settings](https://github.com/tamuir/LeanPad/blob/main/docs/settings.md) · [Report a bug](https://github.com/tamuir/LeanPad/issues/new/choose) · [Changelog](https://github.com/tamuir/LeanPad/blob/main/CHANGELOG.md)

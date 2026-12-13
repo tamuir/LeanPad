@@ -10,21 +10,21 @@ describe("Options page", function()
 	end
 
 	-- The control on a row, found through its label: both sit on the row's centre line.
-	-- On the Controls tab unless another is given.
+	-- Search across sections unless a section is given.
 	local function controlFor(label, on)
-		on = on or page.Controls
-		local text = find("FontString", function(widget) return widget.parent == on and widget.text == label end)
+		local function matches(widget) return on and widget.parent == on or not on and widget.parent and widget.parent.parent == page end
+		local text = find("FontString", function(widget) return matches(widget) and widget.text == label end)
 		assert.is_truthy(text, label)
 		return find("Button", function(widget)
-			return widget.parent == on and widget.point[1] == "RIGHT" and widget.point[4] == text.point[4] + 432 and widget.point[5] == text.point[5]
+			return widget.parent == text.parent and widget.point[1] == "RIGHT" and widget.point[4] == text.point[4] + 664 and widget.point[5] == text.point[5]
 		end)
 	end
 
-	-- On the page itself or its Controls tab unless another is given.
+	-- Header, footer or recovery action.
 	local function button(text, on)
 		return find("Button", function(widget)
 			if on then return widget.parent == on and widget.text == text end
-			return (widget.parent == page or widget.parent == page.Controls) and widget.text == text
+			return (widget.parent == page or widget.parent == page.Recovery) and widget.text == text
 		end)
 	end
 
@@ -50,7 +50,7 @@ describe("Options page", function()
 		assert.is_false(frame.Editor:IsShown())
 		ns.BuildOptions(frame)
 		assert.equal(page, frame.Options)
-		button("Controller"):Fire("OnClick")
+		button("Bindings"):Fire("OnClick")
 		assert.is_true(frame.Editor:IsShown())
 		assert.is_false(page:IsShown())
 	end)
@@ -64,13 +64,104 @@ describe("Options page", function()
 		assert.is_nil(w.tooltip)
 		local rows = 0
 		for _, widget in ipairs(w.widgets) do
-			local onTab = widget.parent == page.Controls or widget.parent == page.Dialogue
-			if widget.kind == "FontString" and onTab and widget.font == ns.Font(13, ns.COLORS.text2) then
+			local onTab = widget.parent and widget.parent.parent == page
+			if widget.kind == "FontString" and onTab and widget.font == ns.Font(15, ns.COLORS.text2) then
 				assert.is_truthy(rawget(widget, "Info"), widget.text)
 				rows = rows + 1
 			end
 		end
 		assert.is_true(rows > 25)
+	end)
+
+	it("aligns settings labels and keeps every row between the toolbar and footer", function()
+		for _, tab in ipairs(page.Tabs) do
+			local count, last = 0, 80
+			for _, item in ipairs(w.widgets) do
+				if item.parent == page[tab.key] and rawget(item, "Info") then
+					local y = -item.point[5]
+					assert.equal(224, item.point[4])
+					assert.is_true(y - last >= 40, tab.key .. " / " .. item.text)
+					assert.is_true(y + 20 <= 616, tab.key .. " / " .. item.text)
+					count, last = count + 1, y
+				end
+			end
+			assert.is_true(count >= 3)
+		end
+	end)
+
+	it("offers larger sizes from the pad and updates existing and new fonts without changing accent text", function()
+		frame:Fire("OnGamePadButtonDown", "PADLSHOULDER")
+		frame:Fire("OnGamePadButtonDown", "PADLSHOULDER")
+		assert.is_true(page.Accessibility:IsShown())
+		local nav = page.Accessibility.nav
+		nav[1]:Fire("OnClick")
+		wow.entry(w.menu.root, "150%").callback()
+		assert.equal(1.5, ns.db.windowScale)
+		assert.equal(math.min(1.5, UIParent:GetWidth()/920, UIParent:GetHeight()/664), frame.scale)
+		local label = ns.Font(15, ns.COLORS.text2)
+		nav[2]:Fire("OnClick")
+		assert.same({1,1,1}, label.textColor)
+		assert.same({1,1,1}, ns.Font(19, ns.COLORS.muted).textColor)
+		assert.same(ns.COLORS.accent, ns.Font(19, ns.COLORS.accent).textColor)
+		nav[2]:Fire("OnClick")
+		assert.same(ns.COLORS.text2, label.textColor)
+		nav[3]:Fire("OnClick")
+		wow.entry(w.menu.root, "Cyan").callback()
+		assert.equal("cyan", ns.db.traceColor)
+		nav[4]:Fire("OnClick")
+		assert.is_true(ns.db.reduceMotion)
+	end)
+
+	it("cycles sections from the pad without taking a binding or leaving the window", function()
+		frame:Fire("OnGamePadButtonDown", "PADLSHOULDER")
+		assert.is_true(page.Recovery:IsShown())
+		frame:Fire("OnGamePadButtonDown", "PADRSHOULDER")
+		assert.is_true(page.Controls:IsShown())
+		for _, tab in ipairs(page.Tabs) do
+			tab:Fire("OnClick")
+			for _, other in ipairs(page.Tabs) do assert.equal(tab == other, page[other.key]:IsShown()) end
+		end
+	end)
+
+	it("checks cursor activation and catches missing or duplicate click buttons", function()
+		assert.is_nil(ns.CursorIssue())
+		w.cvars.GamePadCursorLeftClick = "none"
+		assert.matches("both", ns.CursorIssue())
+		w.cvars.GamePadCursorLeftClick = "PAD2"
+		assert.matches("different", ns.CursorIssue())
+		ns.OpenGuide()
+		assert.matches("Check cursor", frame.Guide.Cursor.text)
+		frame.Guide.Cursor:Fire("OnClick")
+		assert.is_true(page.Cursor:IsShown())
+	end)
+
+	it("starts the cursor from the guide with the pad without replacing R3 Interact", function()
+		w.bindings.PADRSTICK = "INTERACTTARGET"
+		w.cvars.GamePadCursorLeftClick, w.cvars.GamePadCursorRightClick = "none", "none"
+		local original = CopyTable(w.bindings)
+		ns.OpenGuide()
+		frame:Fire("OnGamePadButtonDown", "PAD3")
+		assert.is_true(page.Cursor:IsShown())
+		assert.equal("none", w.cvars.GamePadCursorLeftClick)
+		frame:Fire("OnGamePadButtonDown", "PAD3")
+		assert.is_true(w.cursorControl)
+		assert.is_nil(ns.CursorIssue())
+		assert.same(original, w.bindings)
+		w.cursorControl = false
+		frame:Fire("OnGamePadButtonDown", "PAD3")
+		assert.is_true(w.cursorControl)
+	end)
+
+	it("checks duplicate layer keys and requires fresh approval when a binding changes", function()
+		ns.SetLayerButton("GamePadEmulateCtrl", "PADLTRIGGER")
+		assert.equal("PADRTRIGGER", w.cvars.GamePadEmulateCtrl)
+		ns.SetLayerButton("GamePadEmulateCtrl", "PADRTRIGGER")
+		ns.SetLayerButton("GamePadEmulateCtrl", "PADLSHOULDER")
+		local first = w.dialog
+		w.bindings.PADLSHOULDER = "JUMP"
+		first.data.callback()
+		assert.is_not.equal(first, w.dialog)
+		assert.equal("JUMP", w.bindings.PADLSHOULDER)
 	end)
 
 	it("switches empty crossbar buttons on and off, starting off on retail", function()
@@ -93,22 +184,22 @@ describe("Options page", function()
 			local tabs = page.Tabs
 			assert.is_true(dialogue:IsShown())
 			assert.is_false(page.Controls:IsShown())
-			assert.is_true(tabs[2].Underline:IsShown())
+			assert.is_true(tabs[5].Underline:IsShown())
 			assert.is_false(tabs[1].Underline:IsShown())
-			assert.is_nil(button("Undo setup", dialogue)) -- the layout's actions stay with the controls
+			assert.is_nil(button("Restore original settings", dialogue)) -- the layout's actions stay with the controls
 			tabs[1]:Fire("OnClick")
 			assert.is_true(page.Controls:IsShown())
 			assert.is_false(dialogue:IsShown())
 		end)
 
 		it("switches the window on, taking Blizzard's events at once, and pop-ups apart from it", function()
-			local box = controlFor("Talk and do quests in LeanPad's window", dialogue)
+			local box = controlFor("Use LeanPad for conversations", dialogue)
 			assert.is_false(box.Check:IsShown())
 			box:Fire("OnClick")
 			assert.is_true(ns.db.questPrompts)
 			assert.is_nil(QuestFrame.events.QUEST_DETAIL)
 			assert.equal("Saved", page.Saved.text:match("Saved$"))
-			local popups = controlFor("Answer pop-ups with the pad", dialogue)
+			local popups = controlFor("Answer pop-ups with controller", dialogue)
 			popups:Fire("OnClick")
 			assert.is_true(ns.db.padPopups)
 			StaticPopup1:Show()
@@ -128,16 +219,16 @@ describe("Options page", function()
 			controlFor("Text size", dialogue):Fire("OnClick")
 			wow.entry(w.menu.root, "Large").callback()
 			assert.equal(19, ns.db.dialogueTextSize)
-			for label, key in pairs({ ["Show the NPC in 3D, talking"] = "dialogueModel", ["Text writes itself in"] = "dialogueReveal" }) do
+			for label, key in pairs({ ["Animated NPC portrait"] = "dialogueModel", ["Reveal text gradually"] = "dialogueReveal" }) do
 				controlFor(label, dialogue):Fire("OnClick")
 				assert.is_false(ns.db[key])
 			end
-			controlFor("Zoom the camera in on the NPC", dialogue):Fire("OnClick")
+			controlFor("Camera zoom", dialogue):Fire("OnClick")
 			assert.is_true(ns.db.dialogueCamera)
 		end)
 
 		it("previews the window in place, and closes the preview on leaving", function()
-			local preview = controlFor("See it in place", dialogue)
+			local preview = controlFor("Dialogue preview", dialogue)
 			preview:Fire("OnClick")
 			assert.is_true(ns.DialoguePreviewing())
 			preview:Fire("OnClick")
@@ -193,6 +284,7 @@ describe("Options page", function()
 		assert.equal(NONE, w.menu.root.entries[1].text)
 		assert.is_true(wow.entry(w.menu.root, "LT").selected())
 		wow.entry(w.menu.root, "LB").callback()
+		w.dialog.data.callback()
 		assert.equal("PADLSHOULDER", w.cvars.GamePadEmulateShift)
 		assert.is_nil(w.bindings.PADLSHOULDER) -- a layer button holds no action
 		assert.equal(NONE, controlFor("Layer 3, acts as Alt").Label:GetText())
@@ -205,11 +297,11 @@ describe("Options page", function()
 
 	it("picks the crossbar's view with one control: off, one swapping set, or all layers", function()
 		local crossbar = controlFor("View")
-		assert.equal("One set, swaps with the held layer", crossbar.Label:GetText())
+		assert.equal("Diamond", crossbar.Label:GetText())
 		crossbar:Fire("OnClick")
-		assert.same({ OFF, "One set, swaps with the held layer", "All layers, the held one large", "One row, swaps with the held layer",
-			"One row, faint until a layer is held", "Square grid, swaps with the held layer", "Square rows, one per layer", "Stacked rows, one per layer" }, labels(w.menu.root))
-		wow.entry(w.menu.root, "All layers, the held one large").callback()
+		assert.same({ OFF, "Diamond", "All diamonds", "Single row",
+			"Fading row", "Grid", "Layer rows", "Stacked rows" }, labels(w.menu.root))
+		wow.entry(w.menu.root, "All diamonds").callback()
 		assert.equal("all", ns.db.crossbarStyle)
 		assert.is_true(ns.db.crossbar)
 		assert.is_true(LeanPadCrossbar:IsShown())
@@ -218,6 +310,37 @@ describe("Options page", function()
 		assert.equal("all", ns.db.crossbarStyle)
 		assert.is_false(LeanPadCrossbar:IsShown())
 		assert.equal(OFF, crossbar.Label:GetText())
+	end)
+
+	it("makes the utility wheel optional without changing a binding", function()
+		ns.ShowSettingsTab("Crossbar")
+		local wheel, before = controlFor("Utility wheel"), CopyTable(w.bindings)
+		assert.equal(OFF, wheel.Label.text)
+		wheel:Fire("OnClick")
+		wow.entry(w.menu.root, "Hold Layer 2").callback()
+		assert.equal("CTRL-", ns.db.utilityLayer)
+		assert.equal("Hold Layer 2", wheel.Label.text)
+		assert.same(before, w.bindings)
+	end)
+
+	it("lets a player choose range feedback from the pad and explains the marker", function()
+		ns.ShowSettingsTab("Crossbar")
+		local range = controlFor("Out of range")
+		local legend = find("FontString", function(widget) return widget.text == ">>" and widget.parent.parent == page.Crossbar end)
+		assert.is_truthy(legend)
+		assert.equal("Red tint", range.Label.text)
+		for _, control in ipairs(page.Crossbar.nav) do
+			frame:Fire("OnGamePadButtonDown", "PADDDOWN")
+			if control == range then break end
+		end
+		assert.equal("Out of range", page.HelpTitle.text)
+		assert.matches("Unknown range", page.Help.text)
+		for _, key in ipairs({"PAD1","PADDDOWN","PADDDOWN","PAD1"}) do frame:Fire("OnGamePadButtonDown", key) end
+		assert.equal("mark", ns.db.rangeMode)
+		assert.equal("Marker only", range.Label.text)
+		range:Fire("OnClick")
+		wow.entry(w.menu.root, "Red tint and marker").callback()
+		assert.equal("both", ns.db.rangeMode)
 	end)
 
 	it("sizes the crossbar and unlocks it for dragging", function()
@@ -233,21 +356,34 @@ describe("Options page", function()
 		opacity:Fire("OnClick")
 		wow.entry(w.menu.root, "60%").callback()
 		assert.equal(0.6, ns.db.crossbarAlpha)
-		local mouse = controlFor("Mouse: click, drop spells, see tooltips")
+		local mouse = controlFor("Mouse and cursor interaction")
 		assert.is_false(mouse.Check:IsShown())
 		mouse:Fire("OnClick")
 		assert.is_true(ns.db.crossbarMouse)
 		local lock = controlFor("Position")
-		assert.equal("Unlock to drag", lock:GetText())
+		assert.equal("Edit placement", lock:GetText())
 		lock:Fire("OnClick")
 		assert.is_false(ns.CrossbarLocked())
-		assert.equal("Lock in place", lock:GetText())
+		assert.equal("Done editing", lock:GetText())
 		lock:Fire("OnClick")
 		assert.is_true(ns.CrossbarLocked())
 	end)
 
+	it("shows Resume placement only while there is a paused edit", function()
+		local lock = controlFor("Position")
+		lock:Fire("OnClick")
+		LeanPadCrossbar.Outline:Fire("OnGamePadButtonDown", "PADDUP")
+		ns.OpenOptions()
+		assert.equal("Resume placement", lock:GetText())
+		lock:Fire("OnClick")
+		assert.matches("Placement resumed", LeanPadCrossbar.Outline.Hint.text)
+		LeanPadCrossbar.Outline.Done:Fire("OnClick")
+		ns.OpenOptions()
+		assert.equal("Edit placement", lock:GetText())
+	end)
+
 	it("takes the cursor's start spot as x, y from the screen's centre; blank keeps it where it was", function()
-		local start = find("Frame", function(widget) return widget.parent == page.Controls and widget.X end)
+		local start = find("Frame", function(widget) return widget.parent == page.Cursor and widget.X end)
 		assert.equal("", start.X:GetText())
 		start.X:SetText("200")
 		start.X:Fire("OnEnterPressed") -- Enter drops focus, which commits
@@ -268,7 +404,7 @@ describe("Options page", function()
 	end)
 
 	it("picks the cursor's start spot on screen: centre lines, a ring on the spot set now, a click sets it", function()
-		local start = find("Frame", function(widget) return widget.parent == page.Controls and widget.X end)
+		local start = find("Frame", function(widget) return widget.parent == page.Cursor and widget.X end)
 		UIParent.width, UIParent.height, UIParent.effectiveScale = 1920, 1080, 0.5
 		start.Pick:Fire("OnClick")
 		local picker = LeanPadCursorPicker
@@ -304,21 +440,22 @@ describe("Options page", function()
 		wow.entry(w.menu.root, "Fast").callback()
 		assert.equal("1.5", w.cvars.GamePadCursorSpeedMax)
 		w.cvars.GamePadCursorAutoEnable = "1"
-		local auto = controlFor("Show it when a window opens")
+		local auto = controlFor("Show when windows open")
 		auto:Refresh()
 		assert.is_true(auto.Check:IsShown())
 		auto:Fire("OnClick")
 		assert.equal("0", w.cvars.GamePadCursorAutoEnable)
-		local hide = controlFor("Hide it")
+		local hide = controlFor("Hide cursor")
 		assert.equal("When either stick moves", hide.Label:GetText())
 		hide:Fire("OnClick")
 		wow.entry(w.menu.root, "Never").callback()
 		assert.equal("0", w.cvars.GamePadCursorAutoDisableSticks)
-		controlFor("Touchpad moves it"):Fire("OnClick")
+		controlFor("Use touchpad"):Fire("OnClick")
 		assert.equal("1", w.cvars.GamePadTouchCursorEnable)
 	end)
 
 	it("puts party targeting on the right stick or the D-pad, or turns it off", function()
+		w.cvars.GamePadEmulateAlt = "PADLSHOULDER"
 		local party = controlFor("Party targeting")
 		assert.equal("Off", party.Label:GetText())
 		party:Fire("OnClick")
@@ -333,7 +470,7 @@ describe("Options page", function()
 	end)
 
 	it("picks a play style, Auto naming the one the spec plays", function()
-		local style = controlFor("Style")
+		local style = controlFor("Targeting preset")
 		assert.equal("Keep my own settings", style.Label:GetText())
 		style:Fire("OnClick")
 		assert.equal("Auto (Ranged)", w.menu.root.entries[2].text)
@@ -362,24 +499,24 @@ describe("Options page", function()
 	end)
 
 	it("runs the setup actions and opens Blizzard's key bindings", function()
-		button("Reset layout..."):Fire("OnClick")
+		button("Replace bindings..."):Fire("OnClick")
 		assert.same({ "LEANPAD_SETUP" }, w.popups)
-		button("Undo reset"):Fire("OnClick")
+		button("Undo binding reset"):Fire("OnClick")
 		assert.is_nil(ns.db.undo)
 		assert.is_table(ns.db.backup)
-		button("Undo setup"):Fire("OnClick")
+		button("Restore original settings"):Fire("OnClick")
 		assert.is_nil(ns.db.backup)
 		button(KEY_BINDINGS):Fire("OnClick")
 		assert.same({ Settings.KEYBINDINGS_CATEGORY_ID }, w.opened)
 	end)
 
 	it("names the bar addon that runs the action bars, if any", function()
-		assert.is_nil(find("FontString", function(widget) return widget.parent == page.Controls and (widget.text or ""):find("runs your action bars") end))
+		assert.is_nil(find("FontString", function(widget) return widget.parent == page.Crossbar and (widget.text or ""):find("runs your action bars") end))
 		ns, w = wow.boot(nil)
 		w.addons.Dominos = true
 		ns.OpenOptions()
 		page = LeanPadControllerFrame.Options
-		assert.is_truthy(find("FontString", function(widget) return widget.parent == page.Controls and widget.text == ns.BarAddonNote("Dominos") end))
+		assert.is_truthy(find("FontString", function(widget) return widget.parent == page.Crossbar and widget.text == ns.BarAddonNote("Dominos") end))
 	end)
 
 	it("sizes its own window on top of the UI scale, and keeps the size for next time", function()
@@ -395,10 +532,10 @@ describe("Options page", function()
 		assert.equal(0.8, LeanPadControllerFrame.scale)
 	end)
 
-	it("explains each Setup action in the footer on hover", function()
-		local undo = button("Undo reset")
+	it("explains recovery actions on hover", function()
+		local undo = find("FontString", function(widget) return widget.text == "Previous bindings" end).Info
 		undo:Fire("OnEnter")
-		assert.equal("Bring back the controller layout from before the last reset. Also /lp undo.", w.tooltip.text)
+		assert.equal("Restore the bindings saved before your most recent reset.", w.tooltip.lines[1])
 		undo:Fire("OnLeave")
 		assert.is_nil(w.tooltip)
 	end)

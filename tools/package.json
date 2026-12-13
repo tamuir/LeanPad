@@ -3,7 +3,7 @@
   "private": true,
   "description": "Generates LeanPad's controller art and crops its documentation screenshots. Not part of the addon.",
   "scripts": {
-    "art": "node draw-pads.js",
+    "art": "node draw-pads.js && node assistant-curves.js && node share-card.js",
     "shots": "node screenshots.js"
   },
   "devDependencies": {

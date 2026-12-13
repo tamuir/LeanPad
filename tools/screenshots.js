@@ -10,9 +10,15 @@ const RETAIL = process.env.WOW_RETAIL || "C:/Program Files (x86)/World of Warcra
 const OUT = path.join(__dirname, "..", "docs", "images");
 const MARGIN = 16; // pixels around the frame
 const NEAR = 10; // seconds a screenshot's file time may differ from the shot's
-// Each shot's file in docs/images; the settings shot keeps the name the docs already use.
+// Only export the documented views. Older captures may use the controls key.
 const FILES = {
-	"settings-controls": "easy-to-understand-settings.png",
+	"character-setup": "character-setup.png",
+	"settings-device": "settings-device.png",
+	"settings-targeting": "settings-targeting.png",
+	"settings-cursor": "settings-cursor.png",
+	"settings-crossbar": "settings-crossbar.png",
+	"settings-accessibility": "settings-accessibility.png",
+	"settings-recovery": "settings-recovery.png",
 	"settings-dialogue": "settings-dialogue.png",
 	"dialogue-preview": "dialogue-preview.png",
 	"dialogue-npc": "dialogue-npc.png",

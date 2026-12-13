@@ -137,7 +137,7 @@ describe("Controller", function()
 			assert.equal("Key binding command", ns.ActionPlace("JUMP"))
 		end)
 
-		it("knows which turned-off bars the pad fires, and warns in chat once per change", function()
+		it("keeps disabled bar warnings in the editor across login and toggle changes", function()
 			assert.is_nil(ns.BarOff("MULTIACTIONBAR2BUTTON1"))
 			assert.is_nil(ns.BarOff("ACTIONBUTTON1")) -- Action Bar 1 can't be turned off
 			w.bindings["SHIFT-PAD1"] = "MULTIACTIONBAR1BUTTON1"
@@ -148,18 +148,18 @@ describe("Controller", function()
 			assert.equal(4, ns.BarOff("MULTIACTIONBAR3BUTTON1"))
 			assert.same({ 2, 4 }, ns.OffBars())
 
-			wow.fire("SETTINGS_LOADED")
-			local warning = "LeanPad: controller buttons bound to turned-off action bars do nothing (Action Bar 2, 4). Turn them on in Options > Gameplay > Action Bars."
-			assert.equal(warning, w.printed[#w.printed])
 			local count = #w.printed
-			wow.trigger("ActionBarShownSettingUpdated") -- nothing new to say
-			assert.equal(count, #w.printed)
+			wow.fire("SETTINGS_LOADED")
+			wow.trigger("ActionBarShownSettingUpdated")
+			ns.ToggleController()
+			assert.matches("Bars off   2, 4", ns.window.Setup.text)
 			w.barsShown[1], w.barsShown[3] = true, true
 			wow.trigger("ActionBarShownSettingUpdated")
-			assert.equal(count, #w.printed)
+			assert.equal("Setup guide", ns.window.Setup.text)
 			w.barsShown[3] = false
 			wow.trigger("ActionBarShownSettingUpdated")
-			assert.equal((warning:gsub("Bar 2, 4", "Bar 4")), w.printed[#w.printed])
+			assert.matches("Bars off   4", ns.window.Setup.text)
+			assert.equal(count, #w.printed)
 		end)
 	end)
 
@@ -199,10 +199,16 @@ describe("Controller", function()
 			assert.same({ "item:6948", 1 }, { ns.ActionInfo("SHIFT-PAD1") })
 			w.actions[61] = { texture = 2, kind = "macro", id = 3, text = "Mount up" }
 			assert.same({ "Mount up", 2 }, { ns.ActionInfo("SHIFT-PAD1") })
+			w.actions[61] = { texture = 4, kind = "companion", subtype = "MOUNT", id = 412088 }
+			assert.same({ "spell:412088", 4 }, { ns.ActionInfo("SHIFT-PAD1") })
+			w.actions[61] = { texture = 5, kind = "summonmount", id = 1577 }
+			assert.same({ "Test mount", 5 }, { ns.ActionInfo("SHIFT-PAD1") })
+			w.actions[61].id = 0
+			assert.same({ "name:MULTIACTIONBAR1BUTTON1", 5 }, { ns.ActionInfo("SHIFT-PAD1") })
 			w.actions[61] = { texture = 3, kind = "flyout", id = 1 }
 			assert.same({ "name:MULTIACTIONBAR1BUTTON1", 3 }, { ns.ActionInfo("SHIFT-PAD1") })
 			w.bindings.PAD2 = "ACTIONBUTTON1" -- slot 1 holds nothing
-			assert.same({ "|cff66788aEmpty slot|r" }, { ns.ActionInfo("PAD2") })
+			assert.same({ "|cff9fb0c0Empty slot|r" }, { ns.ActionInfo("PAD2") })
 		end)
 
 		it("uses every command icon drawn into Art/ for some command", function()
@@ -257,27 +263,31 @@ describe("Controller", function()
 		end)
 
 		it("drops the cursor's action into the bar slot the button fires", function()
+			w.cursor = "spell"
 			w.bindings["SHIFT-PAD1"] = "MULTIACTIONBAR1BUTTON1"
 			ns.PlaceOnButton("SHIFT-PAD1")
 			assert.same({ 61 }, w.placed)
 		end)
 
 		it("finds a dropped-on button a free slot on its layer's bar, ignoring keyboard keys on that slot", function()
+			w.cursor = "spell"
 			w.bindings.PAD1 = "JUMP"
-			w.bindings["1"] = "ACTIONBUTTON1" -- the keyboard's own key for slot 1 leaves it free for a pad button
+			w.bindings["NUMPAD1"] = "ACTIONBUTTON1"
 			ns.PlaceOnButton("PAD1")
 			assert.equal("ACTIONBUTTON1", w.bindings.PAD1)
 			assert.same({ 1 }, w.placed)
 		end)
 
 		it("refuses drops when the layer's bar has no slot left for the button", function()
+			w.cursor = "spell"
+			w.barsShown[1] = false
 			w.bindings.PAD1 = "JUMP"
 			w.bindings.PAD3 = "ACTIONBUTTON1" -- another pad button fires slot 1, and slots 2-12 hold actions
 			for slot = 2, 12 do w.actions[slot] = { texture = slot } end
 			ns.PlaceOnButton("PAD1")
 			assert.same({}, w.placed)
 			assert.equal("JUMP", w.bindings.PAD1)
-			assert.matches("Action Bar 1 and Action Bars 5%-8 have no free slot left", w.printed[1])
+			assert.matches("no free slot on an enabled action bar", w.printed[1])
 		end)
 
 		it("refuses drops in combat", function()
@@ -336,6 +346,12 @@ describe("Controller", function()
 			assert.equal(400, wow.entry(commands, "Movement").scrollExtent)
 		end)
 
+		it("still offers commands when a spellbook tab or item has no data yet", function()
+			w.spellBook[1] = nil
+			C_SpellBook.GetNumSpellBookSkillLines = function() return 5 end
+			assert.is_truthy(wow.entry(menuFor("PAD1"), "Commands"))
+		end)
+
 		it("assigns the picked command to the button", function()
 			wow.entry(wow.entry(menuFor("SHIFT-PAD1"), "Commands"), "Movement").entries[1].callback()
 			assert.equal("JUMP", w.bindings["SHIFT-PAD1"])
@@ -363,17 +379,43 @@ describe("Controller", function()
 			_G.ActionButton2 = nil
 		end)
 
-		it("says so when the layer's bar has no free slot, or the layer no bar", function()
+		it("says so when every enabled bar is full", function()
+			w.barsShown[1] = false
 			w.bindings.PAD3 = "ACTIONBUTTON1"
 			for slot = 2, 12 do w.actions[slot] = { texture = slot } end
 			w.bindings.PAD2 = "INTERACTTARGET"
 			ns.PutSpell("PAD2", 1)
 			assert.same({}, w.placed)
 			assert.equal("INTERACTTARGET", w.bindings.PAD2)
-			assert.equal("LeanPad: Action Bar 1 and Action Bars 5-8 have no free slot left; clear one, turn on a bar in Options, or bind the button to a slot by hand.", w.printed[#w.printed])
+			assert.matches("no free slot on an enabled action bar", w.printed[#w.printed])
 			assert.equal(w.printed[#w.printed], w.uiErrors[1]) -- with the window closed, Blizzard's red text says it too
+		end)
+
+		it("uses an enabled bar for an unassigned chord on a custom layer", function()
 			ns.PutSpell("ALT-PAD1", 1)
-			assert.matches("no bar of its own", w.printed[#w.printed])
+			assert.equal("ACTIONBUTTON1", w.bindings["ALT-PAD1"])
+			assert.same({ 1 }, w.placed)
+		end)
+
+		it("keeps the old command if the client refuses the placement or the new binding", function()
+			w.bindings.PAD1 = "JUMP"
+			w.refusePlace = true
+			ns.PutSpell("PAD1", 1)
+			assert.equal("JUMP", w.bindings.PAD1)
+			w.refuseBinding = true
+			ns.PutSpell("PAD1", 1)
+			ns.Assign("PAD1", "INTERACTTARGET")
+			assert.matches("couldn't change the binding", w.printed[#w.printed])
+			assert.same({ 1 }, w.placed)
+			assert.same({}, w.saved)
+			assert.equal("JUMP", w.bindings.PAD1)
+		end)
+
+		it("keeps the old binding if a spell cannot be picked up", function()
+			C_SpellBook.PickupSpellBookItem = function() end
+			ns.PutSpell("PAD1", 1)
+			assert.matches("couldn't pick up", w.printed[#w.printed])
+			assert.same({}, w.saved)
 		end)
 
 		it("falls back to the first free slot of Action Bars 5-8 that are on when the layer's bar is full", function()
@@ -509,7 +551,7 @@ describe("Controller", function()
 
 		it("changes the layer buttons from a menu beside them", function()
 			open()
-			button("Change..."):Fire("OnClick")
+			button("Edit layers"):Fire("OnClick")
 			local root = w.menu.root
 			assert.same({ "Shift button", "Ctrl button", "Alt button" }, labels(root))
 			local shift = root.entries[1]
@@ -517,6 +559,9 @@ describe("Controller", function()
 			assert.is_false(shift.entries[1].selected())
 			assert.is_true(wow.entry(shift, "|A:Gamepad_Ltr_LTrigger_64:16:16|a LT").selected())
 			wow.entry(shift, "LB").callback()
+			assert.matches("account bindings", w.dialog.data.text)
+			assert.equal("ACTIONBUTTON3", w.bindings.PADLSHOULDER)
+			w.dialog.data.callback()
 			assert.equal("PADLSHOULDER", w.cvars.GamePadEmulateShift)
 			-- LB only opens its layer now, so its own bindings went.
 			assert.is_nil(w.bindings.PADLSHOULDER)
@@ -534,7 +579,7 @@ describe("Controller", function()
 			assert.equal("ACTIONBUTTON3", w.bindings.PADLSHOULDER)
 		end)
 
-		it("draws the pad fixed in the middle, with a callout and a curved leader for every bound button", function()
+		it("aligns action names beside separate glyphs and links hover in both directions", function()
 			open()
 			assert.same({ "CENTER", editor, "TOPLEFT", 460, -298 }, editor.Art.point)
 			assert.equal("Interface\\AddOns\\LeanPad\\Art\\PadXbox", editor.Art.texture)
@@ -545,34 +590,60 @@ describe("Controller", function()
 			local a = callout("PAD1")
 			assert.is_true(a.text:IsShown())
 			assert.equal("name:JUMP", a.text:GetText())
-			assert.same({ "LEFT", editor, "TOPLEFT", 704, -378 }, a.text.point)
+			assert.same({ "LEFT", editor, "TOPLEFT", 704, -378 }, a.hit.point)
 			assert.equal(ns.Font(13, ns.COLORS.text), a.text.font)
-			assert.equal(6, #a.lines)
-			assert.same({ "TOPLEFT", editor, 698, -378 }, a.lines[1].startPoint)
-			assert.same({ ns.COLORS.leader[1], ns.COLORS.leader[2], ns.COLORS.leader[3], 1 }, a.lines[1].color)
-			-- The leader stops short of the button, on the straight line from the label to its centre.
-			local kx, ky, kw = ns.KeyGeometry(ns.PADS.xbox, "PAD1")
-			local ex, ey = 460 + kx, 298 - ky
-			local dx, dy = ex - 698, ey - 378
-			local len = math.sqrt(dx * dx + dy * dy)
-			local r = kw / 2 + 6
-			assert.near(ex - dx / len * r, a.lines[6].endPoint[3], 0.001)
-			assert.near(-(ey - dy / len * r), a.lines[6].endPoint[4], 0.001)
-			assert.same(a.lines[1].endPoint, { "TOPLEFT", editor, a.lines[2].startPoint[3], a.lines[2].startPoint[4] })
+			assert.equal("A", a.glyph:GetText())
+			assert.is_false(a.mark:IsShown())
+			a.hit:Fire("OnEnter")
+			assert.is_true(a.preview:IsShown())
+			assert.same(ns.COLORS.hover, a.fill.color)
+			a.hit:Fire("OnLeave")
+			assert.is_false(a.preview:IsShown())
+			editor.Hits.PAD1:Fire("OnEnter")
+			assert.same(ns.COLORS.hover, a.fill.color)
+			editor.Hits.PAD1:Fire("OnLeave")
+			assert.same(ns.COLORS.panel, a.fill.color)
+			a.hit:Fire("OnEnter")
+			a.hit:Fire("OnHide")
+			assert.is_false(a.preview:IsShown())
+			assert.same(ns.COLORS.panel, a.fill.color)
 			-- D-pad Up reads right-aligned in the left column, glyph nearest the pad.
 			w.glyphs.PADDUP = "|A:Gamepad_Gen_Up_64:0:0|a"
 			frame:Fire("OnEvent", "UPDATE_BINDINGS")
 			local up = callout("PADDUP")
-			assert.equal("|cff66788aEmpty slot|r |A:Gamepad_Gen_Up_64:18:18|a", up.text:GetText())
-			assert.same({ "RIGHT", editor, "TOPLEFT", 216, -314 }, up.text.point)
-			assert.same({ "TOPLEFT", editor, 222, -314 }, up.lines[1].startPoint)
-			-- A layer button says so; the system button and unbound buttons get nothing.
-			assert.equal("Opens the LT layer " .. LT, callout("PADLTRIGGER").text:GetText())
-			assert.is_false(callout("PADSYSTEM").text:IsShown())
+			assert.equal("|cff9fb0c0Empty slot|r", up.text:GetText())
+			assert.equal("|A:Gamepad_Gen_Up_64:18:18|a", up.glyph:GetText())
+			assert.same({ "RIGHT", editor, "TOPLEFT", 216, -314 }, up.hit.point)
+			assert.same({ "RIGHT", up.hit, "RIGHT", -8, 0 }, up.glyph.point)
+			-- The system button has no callout row. A free binding keeps its row so it can be picked.
+			assert.equal("Opens the LT layer", callout("PADLTRIGGER").text:GetText())
+			assert.equal(LT, callout("PADLTRIGGER").glyph:GetText())
+			assert.is_false(callout("PADSYSTEM").hit:IsShown())
 			w.bindings.PADBACK = nil
 			frame:Fire("OnEvent", "UPDATE_BINDINGS")
-			assert.is_false(callout("PADBACK").text:IsShown())
-			assert.is_false(callout("PADBACK").lines[1]:IsShown())
+			assert.is_true(callout("PADBACK").text:IsShown())
+			assert.equal(ns.MUTED_HEX .. "Not bound|r", callout("PADBACK").text:GetText())
+			assert.is_true(callout("PADBACK").hit:IsShown())
+			callout("PADBACK").hit:Fire("OnClick")
+			assert.equal("View", strip.Key:GetText())
+		end)
+
+		it("separates the upper and lower shoulder hit areas on both drawings", function()
+			open()
+			for style in pairs(ns.PADS) do
+				ns.db.padStyle = style
+				ns.RefreshController()
+				for _, side in ipairs({ "L", "R" }) do
+					local upper = editor.Hits["PAD" .. side .. "TRIGGER"]
+					local lower = editor.Hits["PAD" .. side .. "SHOULDER"]
+					assert.is_true(upper.point[5] - upper:GetHeight() / 2 > lower.point[5] + lower:GetHeight() / 2)
+					for _, hit in ipairs({ upper, lower }) do
+						callout(hit.key).hit:Fire("OnClick")
+						assert.equal(ns.KeyName(hit.key), strip.Key:GetText())
+						assert.near(hit:GetHeight(), editor.Ring:GetHeight(), 0.001)
+					end
+				end
+			end
 		end)
 
 		it("waits with the prompt under the pad and no strip", function()
@@ -602,22 +673,81 @@ describe("Controller", function()
 			assert.is_true(strip.Icon:IsShown()) -- Jump wears LeanPad's own face
 			assert.equal("Interface\\AddOns\\LeanPad\\Art\\IconJump", strip.Icon.texture)
 			assert.is_true(strip.Clear.enabled)
-			assert.equal("|cff66788aOther layers|r   " .. LT_RAW .. " spell:1953   text:PADRTRIGGER name:MULTIACTIONBAR2BUTTON7   "
-				.. LT_RAW .. " + text:PADRTRIGGER name:MULTIACTIONBAR3BUTTON7", strip.Others:GetText())
+			assert.equal(LT_RAW, strip.Others[1].Layer:GetText())
+			assert.equal("spell:1953", strip.Others[1].Action:GetText())
+			assert.equal("name:MULTIACTIONBAR2BUTTON7", strip.Others[2].Action:GetText())
+			assert.equal(LT_RAW .. " + text:PADRTRIGGER", strip.Others[3].Layer:GetText())
+			assert.equal("name:MULTIACTIONBAR3BUTTON7", strip.Others[3].Action:GetText())
 			local x, y = ns.KeyGeometry(ns.PADS.xbox, "PAD1")
 			assert.is_true(editor.Ring:IsShown())
 			assert.equal("Interface\\AddOns\\LeanPad\\Art\\Ring", editor.Ring.texture)
 			assert.same({ "CENTER", editor, "TOPLEFT", 460 + x, -(298 - y) }, editor.Ring.point)
 			assert.equal(ns.Font(13, ns.COLORS.accent), callout("PAD1").text.font)
-			assert.same({ ns.COLORS.accent[1], ns.COLORS.accent[2], ns.COLORS.accent[3], 1 }, callout("PAD1").lines[1].color)
+			assert.is_true(callout("PAD1").mark:IsShown())
+			assert.same(ns.COLORS.raised, callout("PAD1").fill.color)
 			press("PADDUP")
 			assert.equal("Interface\\AddOns\\LeanPad\\Art\\RingSquare", editor.Ring.texture)
-			assert.equal("|cff66788aEmpty slot|r", strip.Name:GetText())
+			assert.equal("|cff9fb0c0Empty slot|r", strip.Name:GetText())
 			assert.equal("Action Bar 1, slot 5", strip.Place:GetText())
 			press("PADDRIGHT") -- Target nearest enemy has a face though it sits on no bar
 			assert.is_true(strip.Icon:IsShown())
 			assert.equal("Interface\\AddOns\\LeanPad\\Art\\IconTargetEnemy", strip.Icon.texture)
 			assert.equal("name:TARGETNEARESTENEMY", strip.Name:GetText())
+		end)
+
+		it("connects the entire path instantly without a lingering update script", function()
+			ns.db.reduceMotion, ns.db.highContrast, ns.db.traceColor = true, true, "lime"
+			open()
+			press("PAD1")
+			local a = callout("PAD1")
+			assert.same({0.75, 1, 0.34, 1}, a.lines[#a.lines].vertexColor)
+			assert.equal(0.45, callout("PAD2").lines[1].vertexColor[4])
+			assert.is_nil(a.hit:GetScript("OnUpdate"))
+		end)
+
+		it("traces the selected button out to its label, cancels stale traces and stops when idle", function()
+			open()
+			local a, b = callout("PAD1"), callout("PAD2")
+			local first, last = a.lines[1], a.lines[#a.lines]
+			assert.equal("OVERLAY", first.layer)
+			local _, dy, _, dh = ns.KeyGeometry(ns.PADS.xbox, "PADDRIGHT")
+			assert.is_true(-callout("PADDRIGHT").lines[1].startPoint[4] > 298 - dy + dh / 2)
+			assert.equal(0.23, first.vertexColor[4])
+			assert.is_true(first.startPoint[3] < last.endPoint[3])
+			assert.equal(702, last.endPoint[3])
+			a.hit:Fire("OnEnter")
+			assert.equal(0.6, last.vertexColor[4])
+			a.hit:Fire("OnLeave")
+			press("PAD1")
+			a.hit:Fire("OnUpdate", 0.08)
+			assert.equal(1, first.vertexColor[4])
+			assert.equal(0.23, last.vertexColor[4])
+			frame:Fire("OnEvent", "UPDATE_BINDINGS")
+			assert.equal(1, first.vertexColor[4])
+			press("PAD2")
+			assert.is_nil(a.hit:GetScript("OnUpdate"))
+			assert.equal(0.23, first.vertexColor[4])
+			b.hit:Fire("OnUpdate", 0.2)
+			assert.equal(1, b.lines[#b.lines].vertexColor[4])
+			assert.is_nil(b.hit:GetScript("OnUpdate"))
+			press("PAD2")
+			assert.equal(0.23, b.lines[#b.lines].vertexColor[4])
+			assert.is_truthy(b.hit:GetScript("OnUpdate"))
+		end)
+
+		it("bounds the layer preview and clears unused rows when the number of modifiers drops", function()
+			setModifiers(w, "PADLTRIGGER", "PADRTRIGGER", "PADLSHOULDER")
+			open()
+			press("PAD1")
+			assert.equal("Compare all 8 layers", strip.Compare:GetText())
+			assert.is_true(strip.Others[3]:IsShown())
+			assert.equal(3, #strip.Others)
+			setModifiers(w, "PADLTRIGGER", "none", "none")
+			frame:Fire("OnEvent", "UPDATE_BINDINGS")
+			assert.equal("Compare layers", strip.Compare:GetText())
+			assert.is_true(strip.Others[1]:IsShown())
+			assert.is_false(strip.Others[2]:IsShown())
+			assert.is_false(strip.Others[3]:IsShown())
 		end)
 
 		it("reads the layer from the held modifiers and shows the slot's spell", function()
@@ -626,6 +756,9 @@ describe("Controller", function()
 			press("PADLTRIGGER") -- the modifier alone only switches layer
 			assert.is_false(strip:IsShown())
 			press("PAD1")
+			assert.is_true(tab(2).Underline:IsShown())
+			w.held.shift = false
+			frame:Fire("OnEvent", "MODIFIER_STATE_CHANGED")
 			assert.is_true(tab(2).Underline:IsShown())
 			assert.equal("spell:1953", strip.Name:GetText())
 			assert.equal("Action Bar 2, slot 1", strip.Place:GetText())
@@ -660,7 +793,7 @@ describe("Controller", function()
 			w.cvars.GamePadCursorAutoEnable = "0"
 			open()
 			press("PAD1")
-			assert.matches("nothing brings the cursor up", strip.Note:GetText())
+			assert.matches("Cursor unavailable", strip.Note:GetText())
 			w.cvars.GamePadCursorAutoEnable = "1"
 			press("PAD1")
 			assert.equal("Also the cursor's left-click.", strip.Note:GetText())
@@ -679,7 +812,7 @@ describe("Controller", function()
 			assert.is_true(page:IsShown())
 			assert.equal("Base: Normal", page.Label:GetText())
 			page:Fire("OnClick")
-			assert.same({ "Base changes with your form;", "the other layers never do." }, w.menu.root.titles)
+			assert.same({ "Choose a form for Base" }, w.menu.root.titles)
 			assert.same({ "Normal", "spell:768" }, labels(w.menu.root))
 			wow.entry(w.menu.root, "spell:768").callback()
 			assert.equal("Base: spell:768", page.Label:GetText())
@@ -690,11 +823,28 @@ describe("Controller", function()
 			assert.equal(1, ns.MainBarPage())
 		end)
 
-		it("hides the page picker for a class without forms, and says how to add one", function()
+		it("ignores Druid pages on a Demon Hunter even with a stance that has no learned page", function()
+			ns.db.formPages = { [7] = { spell = 768 }, [9] = { spell = 5487 }, [11] = { spell = 783 } }
 			open()
 			assert.is_false(editor.Toolbar.Page:IsShown())
+			w.forms = { { spell = 1234 } }
+			ns.RefreshController()
+			assert.is_false(editor.Toolbar.Page:IsShown())
+			assert.same({ { 1, "Normal" } }, ns.PageOptions())
+			assert.equal("Page 7", ns.PageName(7))
+			assert.equal(768, ns.db.formPages[7].spell)
+		end)
+
+		it("drops a preview that is no longer available and follows the live bar", function()
+			w.forms = { { spell = 768 } }
+			ns.char.formPages = { [7] = { spell = 768 } }
+			open()
 			editor.Toolbar.Page:Fire("OnClick")
-			assert.equal("Shift into a form to add it.", w.menu.root.titles[3])
+			wow.entry(w.menu.root, "spell:768").callback()
+			w.forms, w.bar.page = {}, 2
+			frame:Fire("OnEvent", "ACTIVE_PLAYER_SPECIALIZATION_CHANGED")
+			assert.is_false(editor.Toolbar.Page:IsShown())
+			assert.equal(2, ns.MainBarPage())
 		end)
 
 		it("warns that a button on a turned-off bar does nothing", function()
@@ -702,7 +852,7 @@ describe("Controller", function()
 			w.held.shift = true
 			w.barsShown[1] = false
 			press("PAD1")
-			assert.equal("|cffff5050Action Bar 2 is turned off, so this button does nothing.|r Turn it on in Options > Gameplay > Action Bars.", strip.Note:GetText())
+			assert.equal("|cffff5050Action Bar 2 is off.|r Enable it in Options > Gameplay > Action Bars.", strip.Note:GetText())
 		end)
 
 		it("shows a layer button as one, with nothing to change, clear or drop on it", function()
@@ -710,13 +860,14 @@ describe("Controller", function()
 			w.bindings.PADLTRIGGER = "JUMP" -- a stale binding never shows: layer buttons hold no action
 			editor.Hits.PADLTRIGGER:Fire("OnClick")
 			assert.equal("Opens the LT layer", strip.Name:GetText())
-			assert.equal("Layer button: hold it to use that layer. It fires nothing itself.", strip.Place:GetText())
+			assert.equal("Hold this button while pressing another.", strip.Place:GetText())
 			assert.is_false(strip.Icon:IsShown())
 			assert.is_false(strip.Change:IsShown())
 			assert.is_false(strip.Clear:IsShown())
 			assert.is_false(strip.Hint:IsShown())
-			assert.equal("", strip.Others:GetText())
-			assert.equal("Opens the LT layer " .. LT, callout("PADLTRIGGER").text:GetText())
+			assert.is_false(strip.Others[1]:IsShown())
+			assert.equal("Opens the LT layer", callout("PADLTRIGGER").text:GetText())
+			assert.equal(LT, callout("PADLTRIGGER").glyph:GetText())
 			w.cursor = "spell"
 			strip:Fire("OnReceiveDrag")
 			assert.same({}, w.placed)
@@ -729,7 +880,7 @@ describe("Controller", function()
 		it("says so when a button is unbound, and can't clear it", function()
 			open()
 			press("PADPADDLE1")
-			assert.equal("|cff66788aNot bound|r", strip.Name:GetText())
+			assert.equal("|cff9fb0c0Not bound|r", strip.Name:GetText())
 			assert.matches("drop a spell", strip.Place:GetText())
 			assert.is_false(strip.Clear.enabled)
 			assert.is_false(editor.Ring:IsShown()) -- paddles aren't on the drawing
@@ -740,7 +891,8 @@ describe("Controller", function()
 			w.held.shift = true
 			press("PAD1")
 			button("Change action..."):Fire("OnClick")
-			assert.equal("text:SHIFT-PAD1", w.menu.root.title)
+			assert.is_true(LeanPadMenu:IsShown())
+			press("PAD2")
 			w.cursor = "spell"
 			strip:Fire("OnReceiveDrag")
 			w.cursor = "spell"
@@ -748,7 +900,9 @@ describe("Controller", function()
 			assert.same({ 61, 61 }, w.placed)
 			strip:Fire("OnMouseUp") -- the drop emptied the cursor, so a plain click places nothing
 			assert.same({ 61, 61 }, w.placed)
-			button("Clear"):Fire("OnClick")
+			button("Unbind button"):Fire("OnClick")
+			press("PADDDOWN")
+			press("PAD1")
 			assert.is_nil(w.bindings["SHIFT-PAD1"])
 		end)
 
@@ -760,16 +914,35 @@ describe("Controller", function()
 			assert.equal("Interface\\AddOns\\LeanPad\\Art\\RingSquare", editor.Hits.PADDUP:GetHighlightTexture().texture)
 			y:Fire("OnClick")
 			assert.equal("Y", strip.Key:GetText())
-			w.held.shift = true
+			tab(2):Fire("OnClick")
 			w.cursor = "spell"
 			editor.Hits.PAD1:Fire("OnReceiveDrag")
 			assert.equal("A", strip.Key:GetText())
 			assert.same({ 61 }, w.placed)
 		end)
 
+		it("assigns an unbound button on the clicked tab and preserves its Base command", function()
+			w.bindings["SHIFT-PADBACK"] = nil
+			open()
+			tab(2):Fire("OnClick")
+			editor.Hits.PADBACK:Fire("OnClick")
+			button("Change action..."):Fire("OnClick")
+			assert.is_true(LeanPadMenu:IsShown())
+			press("PADDUP") -- Commands
+			press("PAD1")
+			press("PADDDOWN")
+			press("PADDDOWN") -- Movement
+			press("PAD1")
+			press("PAD1") -- Jump
+			press("PADDDOWN")
+			press("PAD1")
+			assert.equal("JUMP", w.bindings["SHIFT-PADBACK"])
+			assert.equal("OPENALLBAGS", w.bindings.PADBACK)
+		end)
+
 		it("takes an action out of its bar slot when dragged off the drawing or the strip", function()
 			open()
-			w.held.shift = true
+			tab(2):Fire("OnClick")
 			editor.Hits.PAD1:Fire("OnDragStart")
 			assert.equal("A", strip.Key:GetText())
 			assert.same({ { "action", 61 } }, w.pickups)
@@ -795,7 +968,9 @@ describe("Controller", function()
 			ns.Saved() -- nothing to flash on before the window exists
 			open()
 			press("PAD1")
-			button("Clear"):Fire("OnClick")
+			button("Unbind button"):Fire("OnClick")
+			press("PADDDOWN")
+			press("PAD1")
 			assert.is_true(editor.Saved:IsShown())
 			assert.is_false(editor.Status:IsShown())
 			assert.equal("|A:common-icon-checkmark:12:12|a Saved to your account's key bindings", editor.Saved:GetText())
@@ -805,11 +980,12 @@ describe("Controller", function()
 			assert.is_true(editor.Status:IsShown())
 			-- A change made in combat flashes when it is actually written.
 			w.combat = true
-			button("Change..."):Fire("OnClick")
+			button("Edit layers"):Fire("OnClick")
 			wow.entry(w.menu.root.entries[1], "LB").callback()
 			assert.is_false(editor.Saved:IsShown())
 			w.combat = false
 			wow.fire("PLAYER_REGEN_ENABLED")
+			w.dialog.data.callback()
 			assert.is_true(editor.Saved:IsShown())
 			-- On the settings page the flash is plain Saved.
 			button(SETTINGS):Fire("OnClick")
@@ -852,14 +1028,15 @@ describe("Controller", function()
 
 		it("footer opens the setup dialog, Blizzard's key bindings and the settings page", function()
 			open()
-			button("Reset to default layout..."):Fire("OnClick")
+			button("Replace bindings..."):Fire("OnClick")
 			assert.same({ "LEANPAD_SETUP" }, w.popups)
 			button(KEY_BINDINGS):Fire("OnClick")
 			assert.same({ Settings.KEYBINDINGS_CATEGORY_ID }, w.opened)
 			button(SETTINGS):Fire("OnClick")
 			assert.is_false(editor:IsShown())
 			assert.is_true(frame.Options:IsShown())
-			press("PAD1") -- the settings page takes no picks
+			assert.matches("D%-pad", frame.Options.Status.text)
+			press("PAD1") -- no control focused yet
 			assert.is_false(strip:IsShown())
 			press("PADFORWARD")
 			assert.is_false(frame:IsShown())
@@ -902,12 +1079,13 @@ describe("Controller", function()
 			shift(3, nil) -- Travel Form without a page of its own
 			w.bar.page = 2
 			shift(1, 9) -- a page picked by hand, not the form's
-			assert.is_nil(ns.db.formPages)
+			assert.is_nil(ns.char.formPages)
 			w.bar.page = 1
 			shift(2, 7)
 			shift(2, 8, true) -- Prowl
 			shift(1, 9)
-			assert.same({ [7] = { spell = 768 }, [8] = { spell = 768, stealth = true }, [9] = { spell = 5487 } }, ns.db.formPages)
+			assert.same({ [7] = { spell = 768 }, [8] = { spell = 768, stealth = true }, [9] = { spell = 5487 } }, ns.char.formPages)
+			assert.is_nil(ns.db.formPages)
 			assert.equal("Normal", ns.PageName(1))
 			assert.equal("spell:768 (stealth)", ns.PageName(8))
 			assert.equal("Page 12", ns.PageName(12))
@@ -927,13 +1105,15 @@ describe("Controller", function()
 			assert.equal("ElvUI", ns.BarAddon())
 		end)
 
-		it("are named once a session, with ElvUI's bar numbers for the layers", function()
+		it("show ElvUI's bar numbers in setup without a login announcement", function()
 			wow.fire("PLAYER_ENTERING_WORLD")
 			assert.is_nil(w.printed[1])
 			ns, w = wow.boot(nil)
 			_G.ElvUI_Bar1 = {}
 			wow.fire("PLAYER_ENTERING_WORLD")
-			assert.equal("LeanPad: " .. ns.BarAddonNote("ElvUI"), w.printed[#w.printed])
+			assert.same({}, w.printed)
+			ns.OpenGuide()
+			assert.equal(ns.BarAddonNote("ElvUI"), ns.window.Guide.Detail.text)
 			assert.matches("its Bars 6, 5 and 3", ns.BarAddonNote("ElvUI"))
 			assert.matches("^Bartender4 runs your action bars", ns.BarAddonNote("Bartender4"))
 		end)

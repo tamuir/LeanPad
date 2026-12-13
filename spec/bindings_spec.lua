@@ -25,6 +25,14 @@ describe("Bindings.xml", function()
 		assert.equal("Toggle gamepad cursor", BINDING_NAME_LEANPAD_TOGGLE_CURSOR)
 	end)
 
+	it("opens the setup guide under the existing LeanPad heading", function()
+		local guide = bindings().LEANPAD_OPEN_GUIDE
+		assert.is_nil(guide.header)
+		assert.equal("ADDONS", guide.category)
+		assert(loadstring(guide.body))()
+		assert.is_true(LeanPadControllerFrame.Guide:IsShown())
+	end)
+
 	it("names every binding it defines", function()
 		for name in pairs(bindings()) do
 			assert.is_string(_G["BINDING_NAME_" .. name], name)

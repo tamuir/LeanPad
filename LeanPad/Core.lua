@@ -1,24 +1,20 @@
 local addonName, ns = ...
-
 EventUtil.ContinueOnAddOnLoaded(addonName, function()
 	LeanPadDB = LeanPadDB or {}
 	ns.db = LeanPadDB
+	ns.RefreshContrast()
 	-- Profiles are account-wide, in LeanPadDB; each character keeps which one it uses and its spec links.
 	LeanPadCharDB = LeanPadCharDB or { specs = {} }
 	ns.char = LeanPadCharDB
+	ns.ClaimDialogues()
 end)
-
 -- Names for Bindings.xml, which the client loads from the addon folder on its own.
+BINDING_NAME_LEANPAD_OPEN_GUIDE = "Open LeanPad setup"
 BINDING_HEADER_LEANPAD = "LeanPad"
 BINDING_NAME_LEANPAD_TOGGLE_CURSOR = "Toggle gamepad cursor"
-
 -- The minimap's addon compartment entry, named in the TOC.
 function LeanPad_OnCompartmentClick() ns.ToggleController() end
-
--- The Toggle gamepad cursor binding. Turning the cursor on puts it on the start spot set in settings, an x, y
--- offset in UI units from the screen's centre: the client lets addon code move the cursor once per pad press, and
--- this runs on one. SetCursorPosition takes the space GetCursorPosition returns, UI units times the UI scale, from
--- the bottom left: in game, UI units landed top right and screen fractions bottom left.
+-- WoW allows one reposition per press. Convert center offsets to scaled pixels from bottom left.
 function LeanPad_ToggleCursor()
 	local on = not IsGamePadCursorControlEnabled()
 	SetGamePadCursorControl(on)
@@ -30,7 +26,6 @@ function LeanPad_ToggleCursor()
 		pcall(SetCursorPosition, (UIParent:GetWidth() / 2 + spot[1]) * scale, (UIParent:GetHeight() / 2 + spot[2]) * scale)
 	end
 end
-
 SLASH_LEANPAD1 = "/lp"
 SLASH_LEANPAD2 = "/leanpad"
 SlashCmdList.LEANPAD = function(msg)
@@ -39,12 +34,13 @@ SlashCmdList.LEANPAD = function(msg)
 		print(("LeanPad ms/tick: session %.3f, recent %.3f, encounter %.3f, peak %.3f"):format(
 			get(addonName, M.SessionAverageTime), get(addonName, M.RecentAverageTime),
 			get(addonName, M.EncounterAverageTime), get(addonName, M.PeakTime)))
-	elseif msg == "restore" then
-		ns.OutOfCombat(ns.Restore)
-	elseif msg == "undo" then
-		ns.OutOfCombat(ns.UndoReset)
-	elseif msg == "settings" then
-		ns.OpenOptions()
+	elseif msg == "restore" then ns.OutOfCombat(ns.Restore)
+	elseif msg == "undo" then ns.OutOfCombat(ns.UndoReset)
+	elseif msg == "sba" then ns.OpenAssistant()
+	elseif msg == "practice" then ns.OpenPractice()
+	elseif msg == "setup" then ns.OpenGuide()
+	elseif msg == "edit" then ns.EditCrossbar()
+	elseif msg == "settings" then ns.OpenOptions()
 	elseif msg:find("^party") then
 		ns.SetupParty(msg:match("^party%s*(.-)%s*$"))
 	elseif msg:find("^profile ") then

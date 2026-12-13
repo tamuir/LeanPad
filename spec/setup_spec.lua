@@ -12,7 +12,7 @@ end
 -- Binding commands LeanPad uses, as defined in Blizzard_FrameXML/Bindings_Standard.xml, build 12.1.5 (70448), plus LeanPad's own Bindings.xml.
 local COMMANDS = {}
 for command in ([[JUMP INTERACTTARGET TARGETNEARESTENEMY TARGETPREVIOUSENEMY TOGGLEAUTORUN OPENALLBAGS
-	TOGGLEGAMEMENU TOGGLEWORLDMAP TOGGLECHARACTER0 TOGGLESPELLBOOK
+	TOGGLEGAMEMENU TOGGLEWORLDMAP TOGGLECHARACTER0 TOGGLESPELLBOOK TOGGLETALENTS TOGGLEQUESTLOG TOGGLECOLLECTIONS
 	LEANPAD_TOGGLE_CURSOR]]):gmatch("%S+") do
 	COMMANDS[command] = true
 end
@@ -45,14 +45,18 @@ describe("Setup", function()
 			end
 		end)
 
-		it("binds 17 base keys, clears both triggers, and adds three 8-slot crossbar layers", function()
-			assert.equal(19 + 3 * 8, count(ns.BINDINGS))
+		it("sets the standard pad controls on all four layers and reserves both triggers", function()
+			assert.equal(16 + 3 * 14, count(ns.BINDINGS))
 			assert.equal("", ns.BINDINGS.PADLTRIGGER)
 			assert.equal("", ns.BINDINGS.PADRTRIGGER)
+			for prefix in pairs(MODIFIER_PREFIXES) do
+				assert.is_truthy(ns.BINDINGS[prefix .. "PADFORWARD"])
+				assert.is_truthy(ns.BINDINGS[prefix .. "PADBACK"])
+			end
 		end)
 
-		it("maps each trigger layer onto slots 1-8 of its own Blizzard bar, clockwise from the top", function()
-			local cross = { "PADDUP", "PADDRIGHT", "PADDDOWN", "PADDLEFT", "PAD4", "PAD2", "PAD1", "PAD3" }
+		it("maps each trigger layer onto all 12 slots of its own bar", function()
+			local cross = { "PADDUP", "PADDRIGHT", "PADDDOWN", "PADDLEFT", "PAD4", "PAD2", "PAD1", "PAD3", "PADLSHOULDER", "PADRSHOULDER", "PADLSTICK", "PADRSTICK" }
 			local layers = { ["SHIFT-"] = 1, ["CTRL-"] = 2, ["CTRL-SHIFT-"] = 3 }
 			for prefix, bar in pairs(layers) do
 				for slot, key in ipairs(cross) do
@@ -198,10 +202,10 @@ describe("Setup", function()
 			w.bindings = { PAD1 = "JUMP", ["CTRL-PAD1"] = "SOME_ADDON_COMMAND" }
 		end)
 
-		it("is detected from any chord the preset would overwrite", function()
+		it("offers to keep even bindings outside the preset that clearPad would remove", function()
 			assert.is_true(ns.HasPadLayout())
-			w.bindings = { PADSYSTEM = "TOGGLEGAMEMENU" }
-			assert.is_false(ns.HasPadLayout())
+			w.bindings = { PADSYSTEM = "JUMP" }
+			assert.is_true(ns.HasPadLayout())
 		end)
 
 		it("offers Keep, Cancel and Use LeanPad layout, keep first", function()
@@ -243,7 +247,7 @@ describe("Setup", function()
 	describe("setup prompt", function()
 		it("is a confirm dialog that applies on accept", function()
 			local dialog = StaticPopupDialogs.LEANPAD_SETUP
-			assert.equal(ACCEPT, dialog.button1)
+			assert.equal("Use defaults", dialog.button1)
 			assert.equal(CANCEL, dialog.button2)
 			assert.equal(0, dialog.timeout)
 			assert.is_true(dialog.whileDead)

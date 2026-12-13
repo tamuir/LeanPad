@@ -1,14 +1,7 @@
 local _, ns = ...
-
--- A profile is the whole controller setup under a name: LeanPad's settings, every pad binding, the controller
--- CVars and what the pad's bar slots hold. Profiles are account-wide in LeanPadDB.profiles; each character keeps
--- which one it uses and which spec switches to which in LeanPadCharDB. The active profile is saved from the live
--- setup when the character switches away, and at logout or reload, which is when WoW writes saved variables anyway.
-
--- LeanPad's own bookkeeping stays out of profiles.
+-- Profiles are account-wide. Each character keeps its active profile, spec links and learned forms.
 local BOOKKEEPING = { prompted = true, backup = true, undo = true, formPages = true, profiles = true, contextDefaults = true, gamepadUIKept = true }
--- Every CVar the setup, play styles and settings page write, but the active pad: a device ID put back after
--- the pads change could leave no controller working.
+-- Exclude device IDs, which may change after reconnecting.
 local CVARS = {
 	GamePadEmulateAlt = true, GamePadCursorSpeedMax = true, GamePadCursorAutoEnable = true,
 	GamePadCursorAutoDisableSticks = true, GamePadTouchCursorEnable = true, GamePadStickAxisButtons = true,
@@ -17,19 +10,17 @@ for cvar in pairs(ns.CVARS) do CVARS[cvar] = true end
 for _, preset in pairs(ns.PLAYSTYLES) do
 	for cvar in pairs(preset) do CVARS[cvar] = true end
 end
-
 local function specID()
 	local spec = C_SpecializationInfo.GetSpecialization()
 	return spec and C_SpecializationInfo.GetSpecializationInfo(spec)
 end
-
 -- The bar slots pad bindings fire: Bar 1's on its normal page and every learned form's, the others' own.
 local function padSlots(bindings)
-	local slots = {}
+	local slots, pages = {}, ns.PageOptions()
 	for _, action in pairs(bindings) do
 		local index = tonumber(action:match("^ACTIONBUTTON(%d+)$"))
 		if index then
-			for _, page in ipairs(ns.PageOptions()) do slots[index + (page[1] - 1) * NUM_ACTIONBAR_BUTTONS] = true end
+			for _, page in ipairs(pages) do slots[index + (page[1] - 1) * NUM_ACTIONBAR_BUTTONS] = true end
 		else
 			local slot = ns.SlotForCommand(action)
 			if slot then slots[slot] = true end
@@ -38,18 +29,13 @@ local function padSlots(bindings)
 	ns.ExtraProfileSlots(slots)
 	return slots
 end
-
 -- What a slot holds, as kind and id; a macro by name, since its index shifts as macros come and go. False when empty.
 local function slotEntry(slot)
 	local kind, id = GetActionInfo(slot)
 	if kind == "macro" then id = C_ActionBar.GetActionText(slot) end
 	return kind and { kind, id } or false
 end
-
-local function same(a, b)
-	return (a and a[1] .. tostring(a[2])) == (b and b[1] .. tostring(b[2]))
-end
-
+local function same(a, b) return (a and a[1] .. tostring(a[2])) == (b and b[1] .. tostring(b[2])) end
 local function pickupMacro(name)
 	local account, character = GetNumMacros()
 	for i = 1, account + character do
@@ -57,13 +43,13 @@ local function pickupMacro(name)
 		if GetMacroInfo(index) == name then return PickupMacro(index) end
 	end
 end
-
--- Puts each saved slot back, leaving slots that already match, and returns how many it couldn't: a spell the
--- character doesn't know, a macro since deleted, an item not on them, or a kind such as a mount or flyout.
-local function restoreSlots(slots)
-	local skipped = 0
+-- Old profiles may contain another class's form slots. Restore those only if actually bound.
+local function restoreSlots(slots, bindings)
+	local skipped, bound = 0, padSlots(bindings)
 	for slot, want in pairs(slots or {}) do
-		if not same(slotEntry(slot), want) then
+		local page = math.floor((slot - 1) / NUM_ACTIONBAR_BUTTONS) + 1
+		local form = (ns.db.formPages or {})[page] or (ns.char.formPages or {})[page]
+		if (not form or bound[slot]) and not same(slotEntry(slot), want) then
 			ClearCursor()
 			if not want then
 				PickupAction(slot)
@@ -84,9 +70,7 @@ local function restoreSlots(slots)
 	end
 	return skipped
 end
-
--- The live setup as a profile. Bar slots are kept per spec, as WoW keeps bars, so one profile serves every spec
--- and class that uses it; withSlots adds this spec's to the ones given.
+-- Keep the other specs' slots when capturing the current one.
 local function capture(slots, withSlots)
 	local profile = ns.Snapshot(CVARS)
 	profile.bindings = ns.KnownBindings() or profile.bindings
@@ -103,7 +87,6 @@ local function capture(slots, withSlots)
 	end
 	return profile
 end
-
 local function save(withSlots)
 	local name = ns.char.profile
 	local old = ns.db.profiles and ns.db.profiles[name]
@@ -112,14 +95,11 @@ local function save(withSlots)
 	if not next(new.bindings) then new.bindings = old.bindings end -- none were listed; never save over a layout with nothing
 	ns.db.profiles[name] = new
 end
-
 -- Makes a profile the live setup. Bindings and CVars are written only when they differ, so logging in on an
 -- unchanged profile writes nothing.
 local function apply(name, withSlots)
 	local profile = ns.db.profiles[name]
-	for key in pairs(ns.db) do
-		if not BOOKKEEPING[key] then ns.db[key] = nil end
-	end
+	for key in pairs(ns.db) do if not BOOKKEEPING[key] then ns.db[key] = nil end end
 	for key, value in pairs(CopyTable(profile.settings)) do ns.db[key] = value end
 	local live = ns.Snapshot(CVARS)
 	-- 0.8.0 could save a profile with no bindings at all, at a logout with its pop-up unanswered. Putting that back
@@ -129,25 +109,24 @@ local function apply(name, withSlots)
 		ns.PutBack(profile)
 		print(("LeanPad: your controller bindings had changed since profile %s was saved; LeanPad put the profile back."):format(name))
 	end
-	local skipped = withSlots and restoreSlots(profile.slots[specID()]) or 0
+	local skipped = withSlots and restoreSlots(profile.slots[specID()], profile.bindings) or 0
 	if skipped > 0 then
 		print(("LeanPad: %s has a spell, macro or item this character doesn't have in %d bar slot(s); they were left as they were."):format(name, skipped))
 	end
+	ns.RefreshContrast()
 	ns.ApplyPlaystyle()
 	ns.ApplyCrossbarSettings()
 	if ns.window then
-		ns.window:SetScale(ns.db.windowScale or 1)
+		ns.FitWindow()
 		if ns.window:IsShown() then ns.RefreshController() end
 	end
 end
-
 function ns.ProfileNames()
 	local names = {}
 	for name in pairs(ns.db.profiles or {}) do table.insert(names, name) end
 	table.sort(names)
 	return names
 end
-
 -- Switching saves the profile in use first. A spec change leaves the bars to WoW, which already swapped them
 -- for the new spec's; the profile's own slots move only when switched by hand or at login.
 function ns.SwitchProfile(name, bySpec)
@@ -163,7 +142,6 @@ function ns.SwitchProfile(name, bySpec)
 		print(("LeanPad: profile %s in use."):format(name))
 	end)
 end
-
 -- A trimmed name no profile has yet, or nil.
 local function freeName(name)
 	name = name:match("^%s*(.-)%s*$")
@@ -171,7 +149,6 @@ local function freeName(name)
 	if ns.db.profiles[name] then return print(("LeanPad: there is already a profile named %s."):format(name)) end
 	return name
 end
-
 -- The current setup under a name, without switching to it: a profile no character uses stays as it was saved, to
 -- come back to. Saving over a profile changes it for every character that uses it, so that asks first.
 function ns.SaveProfileAs(name, replace)
@@ -185,7 +162,6 @@ function ns.SaveProfileAs(name, replace)
 	ns.db.profiles[name] = current and CopyTable(current) or capture(nil, true)
 	print(("LeanPad: current setup saved as profile %s."):format(name))
 end
-
 -- Other characters that use the old name lose their link to it and keep their setup as it is.
 function ns.RenameProfile(name)
 	name = freeName(name)
@@ -193,27 +169,18 @@ function ns.RenameProfile(name)
 	local old = ns.char.profile
 	ns.db.profiles[name], ns.db.profiles[old] = ns.db.profiles[old], nil
 	ns.char.profile = name
-	for spec, linked in pairs(ns.char.specs) do
-		if linked == old then ns.char.specs[spec] = name end
-	end
+	for spec, linked in pairs(ns.char.specs) do if linked == old then ns.char.specs[spec] = name end end
 	ns.RefreshOptions()
 end
-
 -- The live setup stays as it is; the character just uses no profile until it picks one.
 function ns.DeleteProfile(name)
 	ns.db.profiles[name] = nil
 	if ns.char.profile == name then ns.char.profile = nil end
-	for spec, linked in pairs(ns.char.specs) do
-		if linked == name then ns.char.specs[spec] = nil end
-	end
+	for spec, linked in pairs(ns.char.specs) do if linked == name then ns.char.specs[spec] = nil end end
 	print(("LeanPad: profile %s deleted."):format(name))
 	ns.RefreshOptions()
 end
-
-function ns.LinkSpec(spec, name)
-	ns.char.specs[spec] = name or nil
-end
-
+function ns.LinkSpec(spec, name) ns.char.specs[spec] = name or nil end
 -- Before profiles, every setting lived in one account-wide table: it becomes Default, used by the first
 -- character to log in. Later, each login puts the character's profile in place, as another character may
 -- have changed it. All of it waits a frame: while the UI loads, GetBinding lists no keys, so the live bindings
@@ -233,7 +200,6 @@ EventUtil.RegisterOnceFrameEventAndCallback("PLAYER_ENTERING_WORLD", function()
 		ns.OutOfCombat(function() apply(name, true) end)
 	end)
 end)
-
 local watcher = CreateFrame("Frame")
 watcher:RegisterEvent("ACTIVE_PLAYER_SPECIALIZATION_CHANGED")
 watcher:RegisterEvent("PLAYER_LOGOUT")

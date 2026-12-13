@@ -2,4 +2,7 @@
 	<Binding name="LEANPAD_TOGGLE_CURSOR" header="LEANPAD" category="ADDONS">
 		LeanPad_ToggleCursor()
 	</Binding>
+	<Binding name="LEANPAD_OPEN_GUIDE" category="ADDONS">
+		SlashCmdList.LEANPAD("setup")
+	</Binding>
 </Bindings>

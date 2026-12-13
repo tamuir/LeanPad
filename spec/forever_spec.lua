@@ -16,7 +16,7 @@ describe("Forever", function()
 	after_each(wow.restore)
 
 	it("declares Forever's interface and loads its file only there", function()
-		assert.equal("120105, 16001", wow.tocHeader("Interface"))
+		assert.equal("120105, 120200, 16001", wow.tocHeader("Interface"))
 		local line
 		for toc in io.lines("LeanPad/LeanPad.toc") do
 			if toc:find("^Forever%.lua") then line = toc:gsub("%s+$", "") end
@@ -224,8 +224,8 @@ describe("Forever", function()
 		end)
 
 		it("finds a bar position's slot, and refuses a button that has none", function()
-			assert.equal(204, ns.EnsureSlot("LEFT-PADDLEFT"))
-			assert.is_nil(ns.EnsureSlot("PAD1"))
+			assert.equal(204, ns.SlotForPlacement("LEFT-PADDLEFT"))
+			assert.is_nil(ns.SlotForPlacement("PAD1"))
 			assert.is_truthy(w.printed[#w.printed]:find("holds no spell"))
 		end)
 	end)

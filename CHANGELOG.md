@@ -4,6 +4,36 @@ All notable changes to LeanPad are documented here. The format is based on [Keep
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-14
+
+Start with **`/lp setup`** on a new or returning character. Keep your current controller bindings or choose a preset. LeanPad checks the action bars your layout needs and shows the next step.
+
+### Set up and practice
+
+- Review missing bars, empty buttons, unknown spells, targeting and cursor controls. Preview changes to Blizzard action bars and undo them per character.
+- Navigate Setup and Settings with the D-pad. Return to the same step after editing or practicing. Routine setup notices stay in the window.
+- Use **`/lp practice`** to check combinations with editing locked. Open the [player guide](https://github.com/tamuir/LeanPad/blob/main/docs/player-guide.md) for screenshots and controls.
+
+### Find a spell or an empty button
+
+- Open the **Smart Binding Assistant** with **`/lp sba`**. Search by spell or start with an empty button. Inspect duplicate assignments, filter by layer and page through results with the shoulders.
+- Follow the highlighted curve to the suggested button and slot. Adjust how often you use a spell or favor fewer held buttons. Check each placement before confirming, then continue, undo or practice.
+- In **`/lp`**, compare a button across layers, browse assigned and unassigned spells and preview replacements. Move, copy or swap actions with a preview and session undo.
+
+### Customize your controls
+
+- Use **`/lp edit`** to preview crossbar layouts. Move and resize with the controller, undo a step, resume interrupted edits or cancel the session. Standard diamond spacing doubles the gap on either side of the center buttons.
+- Multi-layer views support eight modifier combinations. An optional out-of-range marker supplements the red tint. The optional utility wheel shows existing face-button actions on a held layer outside combat.
+- **`/lp settings`** groups controls into seven sections. Accessibility options include window scaling up to 150%, higher contrast, three highlight colors and reduced motion.
+- Resetting to the default layout now binds all 12 slots per trigger layer. Shoulders use slots 9 and 10, and stick clicks use 11 and 12. Existing custom layouts can use free slots on enabled bars.
+
+### Fixes and compatibility
+
+- The form picker only appears for characters with learned form pages. Other characters’ form choices and profile slots stay separate.
+- Retail checks conflicts before changing layer buttons or applying party presets. New backups check the binding set before restoring.
+- Fixed a dialogue startup error and a duplicate heading in WoW Key Bindings. Conversations and Setup take turns using controller input.
+- Added the 12.2.0 Retail PTR interface and corrected WoW Forever version selection during packaging.
+
 ## [0.9.3] - 2026-11-26
 
 ### Fixed
@@ -214,7 +244,8 @@ First public release.
 - `/lp perf` readout from the in-game addon profiler.
 - In-combat requests to change bindings or CVars are queued until combat ends.
 
-[Unreleased]: https://github.com/tamuir/LeanPad/compare/v0.7.1...HEAD
+[Unreleased]: https://github.com/tamuir/LeanPad/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/tamuir/LeanPad/compare/v0.9.3...v1.0.0
 [0.7.1]: https://github.com/tamuir/LeanPad/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/tamuir/LeanPad/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/tamuir/LeanPad/compare/v0.5.0...v0.6.0

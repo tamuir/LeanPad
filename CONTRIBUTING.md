@@ -29,7 +29,15 @@ New-Item -ItemType Junction -Path "<WoW>\_retail_\Interface\AddOns\LeanPad" -Tar
 
 ## Screenshots
 
-The screenshots in `docs/images` are taken in game by `tools/LeanPadShots`, a developer addon that is never packaged. Link it into `_retail_\Interface\AddOns` next to LeanPad, then `/lpshots` photographs the settings tabs, the dialogue preview and a demo pop-up, then you `/reload` to save; `/lpshots auto` photographs each conversation page as you play, until you `/reload`. `cd tools && npm install && npm run shots` crops them into `docs/images`, where the README and CurseForge page point. Turn on LeanPad's dialogue window and pop-ups first, so they're in the shots. `docs/images/default-layout.svg` is drawn by hand and exported to the PNG beside it, 1548 px wide: change both when `ns.BINDINGS` in `LeanPad/Setup.lua` changes. The README's images and links are absolute GitHub URLs, so it can be pasted into CurseForge.
+Use a character without private chat, account names or other identifying details in the capture. The screenshots in `docs/images` include both direct Retail window crops and images made with the optional developer addon. Keep custom layouts clearly labeled.
+
+1. For direct captures, open `/lp` and press an assigned button, then capture the editor and `/lp practice`. Use `/lp sba` to capture a suggestion and the review with Cancel selected. Exclude the character name above the assistant panes. Choose Cancel without placing a spell. Capture the toolbar in `/lp edit` and cancel the edit.
+2. For the guided tour, link `tools/LeanPadShots` into Retail AddOns alongside LeanPad. On a test character outside combat, run `/lpshots` to capture Setup, seven settings sections, a dialogue preview and a demo pop-up. Enable LeanPad pop-up prompts first if you want the button hints. Use `/lpshots auto` separately to photograph real conversations. Run `/reload` when done.
+3. Run `npm ci` and `npm run shots` from `tools`. Review the crops before committing. The developer addon and tools stay outside the shipped folder. Keep the default layout SVG, its 1548 px PNG and the [button table](docs/reference.md#default-layout) in sync with `ns.BINDINGS`.
+
+## Player documentation
+
+The [README](README.md) is the starting point. Update [setup and bindings](docs/player-guide.md), [settings](docs/settings.md), [commands and fixes](docs/reference.md), the [CurseForge description](docs/curseforge.md) and [listing assets](docs/listing.md) when changing a player workflow. Run `node tools/check-docs.js` from the repository root. The README uses relative links. CurseForge needs absolute URLs and its own shorter copy. The release workflow uploads the addon and release notes separately from the project description and gallery.
 
 ## Controller art
 
@@ -38,15 +46,15 @@ The screenshots in `docs/images` are taken in game by `tools/LeanPadShots`, a de
   <img src="tools/preview/PadXbox.png" alt="LeanPad's Xbox controller drawing" width="360">
 </p>
 
-The controller drawings, command icons and logo are generated, not hand-edited. To change them, edit `tools/draw-pads.js` and run:
+Edit `tools/draw-pads.js` for the controller drawings, command icons and logo. The trace brush comes from `tools/assistant-curves.js`. The banners, social preview and command labels come from `tools/share-card.js` and use the Windows Segoe UI font. Regenerate the set with the following commands.
 
 ```sh
 cd tools
-npm install
-node draw-pads.js
+npm ci
+npm run art
 ```
 
-It writes the textures to `LeanPad/Art/` (32-bit TGA, the format the game loads), and a preview of each pad, a sheet of the icons and the 400 px logo for the store pages to `tools/preview/`. If you move a button in the drawing, update its position in `ns.PADS` in `LeanPad/Controller.lua` too; if you add an icon, give it an entry in `ns.COMMAND_ICONS`. The drawings are original; their proportions follow the CC0 [vector gamepad collection](https://opengameart.org/content/8th-gen-console-vector-gamepad-collection) by TheHoodieGuy02.
+The build writes marketing graphics to `docs/images/` and the textures to `LeanPad/Art/` (32-bit TGA, the format the game loads), and a preview of each pad, a sheet of the icons and the 400 px logo for the store pages to `tools/preview/`. If you move a button in the drawing, update its position in `ns.PADS` in `LeanPad/Controller.lua` too; if you add an icon, give it an entry in `ns.COMMAND_ICONS`. The drawings are original; their proportions follow the CC0 [vector gamepad collection](https://opengameart.org/content/8th-gen-console-vector-gamepad-collection) by TheHoodieGuy02.
 
 ## Releasing
 

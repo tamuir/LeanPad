@@ -17,12 +17,12 @@ describe("Settings", function()
 		assert.equal(w.category, ns.category)
 	end)
 
-	it("is one Setup section of buttons; the options live on the window's own settings page", function()
+	it("separates recovery from setup and native settings", function()
 		local headers = {}
 		for _, item in ipairs(w.layout) do
 			if item.kind == "header" then table.insert(headers, item.text) end
 		end
-		assert.same({ "Setup" }, headers)
+		assert.same({ "Setup", "Recovery", "WoW settings" }, headers)
 		assert.same({}, w.controls)
 	end)
 
@@ -60,7 +60,7 @@ describe("Settings", function()
 
 		it("Undo reset puts back the layout the last reset replaced", function()
 			ns.Apply()
-			click("Undo reset")
+			click("Undo binding reset")
 			assert.is_nil(ns.db.undo)
 			assert.is_table(ns.db.backup)
 		end)
@@ -68,7 +68,7 @@ describe("Settings", function()
 		it("Restore restores, out of combat", function()
 			ns.Apply()
 			w.combat = true
-			click("Undo setup")
+			click("Restore original settings")
 			assert.is_table(ns.db.backup)
 			w.combat = false
 			wow.fire("PLAYER_REGEN_ENABLED")

@@ -36,23 +36,32 @@ describe("Party targeting", function()
 		assert.same({ "LeanPad: party targeting is on the right stick. Hold the Layer 3 button and press a direction." }, w.printed)
 	end)
 
-	it("moves it to the D-pad, and says when no button is Layer 3", function()
+	it("requires Layer 3 and free bindings before moving to the D-pad", function()
 		SlashCmdList.LEANPAD("party ring")
 		w.cvars.GamePadEmulateAlt, w.printed = nil, {}
 		SlashCmdList.LEANPAD("party dpad")
+		assert.matches("choose Layer 3", w.printed[1])
+		w.cvars.GamePadEmulateAlt = "PADRSHOULDER"
+		w.bindings["ALT-PAD1"] = "JUMP"
+		ns.SetupParty("dpad")
+		assert.matches("already bound", w.printed[2])
+		assert.equal("ring", ns.PartyStyle())
+		assert.equal("JUMP", w.bindings["ALT-PAD1"])
+		w.bindings["ALT-PAD1"], w.printed = nil, {}
+		ns.SetupParty("dpad")
 		assert.is_nil(w.bindings["ALT-PADRSTICKUP"])
 		assert.is_nil(w.bindings["ALT-PADRSTICK"])
 		assert.equal("TARGETPARTYMEMBER1", w.bindings["ALT-PADDUP"])
 		assert.equal("TARGETSELF", w.bindings["ALT-PAD1"])
 		assert.same({
 			"LeanPad: party targeting is on the D-pad. Hold the Layer 3 button and press a direction.",
-			"LeanPad: no button is Layer 3 yet. Choose one in /lp settings.",
 		}, w.printed)
 	end)
 
 	it("turns off, leaving the player's other Layer 3 bindings alone", function()
 		SlashCmdList.LEANPAD("party dpad")
 		w.bindings["ALT-PADDRIGHT"] = "JUMP"
+		assert.equal("off", ns.PartyStyle())
 		w.printed = {}
 		SlashCmdList.LEANPAD("party off")
 		assert.is_nil(w.bindings["ALT-PADDUP"])
@@ -73,6 +82,36 @@ describe("Party targeting", function()
 		w.combat = false
 		wow.fire("PLAYER_REGEN_ENABLED")
 		assert.equal("TARGETPARTYMEMBER1", w.bindings["ALT-PADRSTICKUP"])
+	end)
+
+	it("shows existing utility actions only on the configured single layer outside combat", function()
+		w.cvars.GamePadEmulateShift = "PADLTRIGGER"
+		ns.db.utilityLayer = "SHIFT-"
+		w.bindings["SHIFT-PAD4"] = "ACTIONBUTTON1"
+		w.actions[1] = {kind = "spell", id = 42}
+		w.glyphs.PAD4 = "|A:Gen_Y:14:14|a"
+		local before = CopyTable(w.bindings)
+		held("shift", true)
+		assert.equal("|A:Gen_Y:18:18|a spell:42", shownNames()[1])
+		assert.equal("LT", shownNames()[5])
+		held("ctrl", true)
+		assert.is_false(LeanPadPartyRing:IsShown())
+		held("ctrl", false)
+		assert.is_true(LeanPadPartyRing:IsShown())
+		for _, widget in ipairs(w.widgets) do
+			if widget.events.GAME_PAD_DISCONNECTED then widget:Fire("OnEvent", "GAME_PAD_DISCONNECTED") end
+		end
+		assert.is_false(LeanPadPartyRing:IsShown())
+		held("shift", true)
+		w.combat = true
+		held("shift", true)
+		assert.is_false(LeanPadPartyRing:IsShown())
+		w.combat = false
+		ns.OpenOptions()
+		held("shift", true)
+		assert.is_false(LeanPadPartyRing:IsShown())
+		assert.same(before, w.bindings)
+		assert.same({}, w.saved)
 	end)
 
 	describe("ring", function()

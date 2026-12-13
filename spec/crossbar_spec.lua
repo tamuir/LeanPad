@@ -30,6 +30,183 @@ describe("Crossbar", function()
 	end)
 	after_each(wow.restore)
 
+	describe("controller placement", function()
+		local panel
+		local function press(...)
+			for _, key in ipairs({...}) do panel:Fire("OnGamePadButtonDown", key) end
+		end
+		before_each(function()
+			ns.EditCrossbar()
+			bar = LeanPadCrossbar
+			panel = bar.Outline
+		end)
+
+		it("moves the bar in coarse or fine steps and undoes only the last movement", function()
+			assert.is_true(panel.gamePadButton)
+			assert.is_false(panel.propagate)
+			assert.is_false(panel.Undo.enabled)
+			press("PADDRIGHT", "PAD3", "PADDUP")
+			assert.same({"BOTTOM", "BOTTOM", 8, 61}, ns.db["crossbarPoint.active"])
+			assert.is_true(panel.Undo.enabled)
+			panel.Undo:Fire("OnClick")
+			assert.same({"BOTTOM", "BOTTOM", 8, 60}, ns.db["crossbarPoint.active"])
+			assert.is_false(panel.Undo.enabled)
+			press("PAD4", "PAD3", "PAD1")
+			assert.is_true(ns.CrossbarLocked())
+			assert.equal(8, bar.point[4])
+		end)
+
+		it("selects a visible set, resizes it and restores all changes on cancel", function()
+			local bindings = CopyTable(w.bindings)
+			press("PADRSHOULDER", "PADDDOWN", "PADRTRIGGER")
+			assert.same({0,52}, ns.db.clusterPoints[1])
+			assert.equal(1.05, ns.db.clusterScales[1])
+			assert.matches("105%%", panel.Target.text)
+			press("PADLTRIGGER", "PAD4")
+			assert.equal(1.05, ns.db.clusterScales[1])
+			press("PAD2")
+			assert.is_nil(ns.db.clusterPoints)
+			assert.is_nil(ns.db.clusterScales)
+			assert.same(bindings, w.bindings)
+		end)
+
+		it("moves a single button across sets and undoes a spacing reset", function()
+			ns.SetCrossbarStyle("all")
+			press("PADLSHOULDER")
+			local key = panel.Target.text:match("^(.-) %(")
+			local socket
+			for k in pairs(ns.CROSSBAR) do if ns.KeyName(k) == key then socket = k end end
+			assert.is_truthy(socket)
+			local x = buttonFor(socket).point[4]
+			press("PADDLEFT")
+			assert.equal(x - 8, buttonFor(socket,2).point[4])
+			press("PADFORWARD")
+			assert.is_true(LeanPadMenu:IsShown())
+			press("PAD1")
+			assert.is_nil(ns.db.socketPoints)
+			press("PAD4")
+			assert.equal(x - 8, ns.db.socketPoints[socket][1])
+			press("PADBACK", "PAD2")
+			assert.is_false(ns.CrossbarLocked())
+			press("PAD2")
+			assert.is_nil(ns.db.socketPoints)
+		end)
+
+		it("releases controller input and any open placement menu to the editor", function()
+			press("PADBACK")
+			assert.is_true(LeanPadMenu:IsShown())
+			ns.OpenOptions()
+			assert.is_true(ns.CrossbarLocked())
+			assert.is_false(panel:IsShown())
+			assert.is_false(LeanPadMenu:IsShown())
+			assert.is_true(ns.window.Options:IsShown())
+		end)
+
+		it("resumes after combat with the same selection, fine step, undo and original Cancel snapshot", function()
+			local bindings, actions = CopyTable(w.bindings), CopyTable(w.actions)
+			press("PADRSHOULDER", "PAD3", "PADDRIGHT", "PADRTRIGGER")
+			w.combat = true
+			bar:Fire("OnEvent", "PLAYER_REGEN_DISABLED")
+			assert.is_true(ns.PlacementPaused())
+			assert.is_false(panel:IsShown())
+			assert.equal(1.05, ns.db.clusterScales[1])
+			w.combat = false
+			wow.fire("PLAYER_REGEN_ENABLED")
+			assert.is_false(panel:IsShown())
+			ns.EditCrossbar()
+			assert.matches("Placement resumed", panel.Hint.text)
+			assert.matches("Set 1", panel.Target.text)
+			assert.is_true(panel.Undo.enabled)
+			press("PAD4", "PADDRIGHT")
+			assert.is_nil(ns.db.clusterScales)
+			assert.same({2, 60}, ns.db.clusterPoints[1])
+			wow.trigger("EditMode.Exit")
+			wow.trigger("EditMode.Enter")
+			press("PAD2")
+			assert.is_nil(ns.db.clusterPoints)
+			assert.is_false(ns.PlacementPaused())
+			assert.same(bindings, w.bindings)
+			assert.same(actions, w.actions)
+		end)
+
+		it("retains a hidden starting bar and view across interruptions and forgets them on Done", function()
+			press("PAD2")
+			ns.SetCrossbarShown(false)
+			ns.EditCrossbar()
+			ns.SetCrossbarStyle("grid")
+			ns.OpenOptions()
+			assert.is_true(ns.PlacementPaused())
+			ns.EditCrossbar()
+			press("PAD2")
+			assert.is_false(bar:IsShown())
+			assert.is_nil(ns.db.crossbarStyle)
+			ns.EditCrossbar()
+			press("PADDRIGHT")
+			wow.trigger("EditMode.Exit")
+			ns.EditCrossbar()
+			press("PAD1")
+			ns.EditCrossbar()
+			assert.is_false(panel.Undo.enabled)
+			assert.matches("Drag a set", panel.Hint.text)
+			press("PADDUP", "PAD2")
+			assert.same({"BOTTOM", "BOTTOM", 8, 60}, ns.db["crossbarPoint.active"])
+		end)
+
+		it("does not restore over an external change of view or profile", function()
+			wow.trigger("EditMode.Exit")
+			assert.is_false(ns.PlacementPaused())
+			ns.EditCrossbar()
+			press("PADDUP")
+			wow.trigger("EditMode.Exit")
+			ns.SetCrossbarStyle("rows")
+			assert.is_false(ns.PlacementPaused())
+			ns.EditCrossbar()
+			press("PADDLEFT")
+			wow.trigger("EditMode.Exit")
+			ns.db["crossbarPoint.rows"] = {"BOTTOM","BOTTOM",55,72}
+			ns.ApplyCrossbarSettings()
+			ns.EditCrossbar()
+			assert.is_false(panel.Undo.enabled)
+			press("PAD2")
+			assert.equal(55, bar.point[4])
+		end)
+
+		it("finishes an interrupted drag once and ignores late mouse releases on cancel", function()
+			bar:Fire("OnDragStart")
+			bar.point = {"BOTTOM", UIParent, "BOTTOM", 17, 88}
+			wow.trigger("EditMode.Exit")
+			assert.equal(17, ns.db["crossbarPoint.active"][3])
+			ns.EditCrossbar()
+			bar:Fire("OnDragStop")
+			press("PAD4")
+			assert.is_nil(ns.db["crossbarPoint.active"])
+			bar:Fire("OnDragStart")
+			press("PAD2")
+			bar:Fire("OnDragStop")
+			assert.is_nil(ns.db["crossbarPoint.active"])
+		end)
+
+		it("yields to cursor clicks, popups and combat", function()
+			w.cursorControl, w.cvars.GamePadCursorLeftClick = true, "PAD1"
+			press("PAD1")
+			assert.is_false(ns.CrossbarLocked())
+			ns.popupVisible = true
+			press("PADDUP")
+			assert.is_nil(ns.db["crossbarPoint.active"])
+			ns.popupVisible = false
+			press("PADDUP")
+			assert.is_false(w.cursorControl)
+			press("PAD2")
+			assert.is_true(w.cursorControl)
+			ns.EditCrossbar()
+			w.combat = true
+			press("PADDUP")
+			bar:Fire("OnEvent","PLAYER_REGEN_DISABLED")
+			assert.is_true(ns.CrossbarLocked())
+			assert.is_nil(ns.db["crossbarPoint.active"])
+		end)
+	end)
+
 	describe("layout", function()
 		it("says why when no button is bound to an action, and names the layer again once one is", function()
 			ns.SetCrossbarShown(true)
@@ -67,10 +244,10 @@ describe("Crossbar", function()
 			end
 		end)
 
-		it("spaces the centre line evenly: D-pad, socket, socket, face buttons, 32 apart", function()
-			local size, gap = ns.CROSSBAR_BUTTON_SIZE, 32
-			local row = { ns.CROSSBAR.PADDRIGHT[1], ns.CROSSBAR_INNER[1][1], ns.CROSSBAR_INNER[2][1], ns.CROSSBAR.PAD3[1] }
-			for i = 2, #row do assert.equal(size + gap, row[i] - row[i - 1]) end
+		it("doubles the edge gap on either side of the middle pair", function()
+			local size, gap = ns.CROSSBAR_BUTTON_SIZE, 13.2
+			local row = { ns.CROSSBAR.PADDRIGHT[1], ns.CROSSBAR.PADLTRIGGER[1], ns.CROSSBAR.PADRTRIGGER[1], ns.CROSSBAR.PAD3[1] }
+			for i = 2, #row do assert.near(size + gap * (i == 3 and 1 or 2), row[i] - row[i - 1], 0.001) end
 			assert.equal(0, ns.CROSSBAR.PADDRIGHT[2])
 			assert.equal(0, ns.CROSSBAR.PAD3[2])
 		end)
@@ -149,23 +326,96 @@ describe("Crossbar", function()
 			assert.same({ "PAD1", "PAD2", "PAD3", "PADDLEFT", "PADDRIGHT", "PADDUP" }, shown)
 		end)
 
-		it("stack the sockets between the diamonds on the diamonds' centre line, only the shown ones", function()
+		it("centre one or two middle buttons and stack a full column", function()
 			w.bindings["SHIFT-PADRSHOULDER"] = "ACTIONBUTTON1" -- one socket sits level with the diamonds
 			bar:Fire("OnEvent", "UPDATE_BINDINGS")
 			wow.nextFrame()
-			assert.same({ "CENTER", clusters()[1], "CENTER", 39, 0 }, buttonFor("PADRSHOULDER").point)
+			assert.same({ "CENTER", clusters()[1], "CENTER", 0, 0 }, buttonFor("PADRSHOULDER").point)
 			w.bindings["SHIFT-PADRSTICK"] = "ACTIONBUTTON1" -- two straddle the line
 			bar:Fire("OnEvent", "UPDATE_BINDINGS")
 			wow.nextFrame()
-			assert.same({ "CENTER", clusters()[1], "CENTER", 39, 30 }, buttonFor("PADRSHOULDER").point)
-			assert.same({ "CENTER", clusters()[1], "CENTER", 39, -30 }, buttonFor("PADRSTICK").point)
+			assert.same({ "CENTER", clusters()[1], "CENTER", -29.6, 0 }, buttonFor("PADRSHOULDER").point)
+			assert.same({ "CENTER", clusters()[1], "CENTER", 29.6, 0 }, buttonFor("PADRSTICK").point)
 			w.cvars.GamePadEmulateCtrl = "none" -- RT is a plain button again: three fill the column
 			w.bindings.PADRTRIGGER = "ACTIONBUTTON1"
 			bar:Fire("OnEvent", "CVAR_UPDATE")
 			wow.nextFrame()
-			assert.same({ "CENTER", clusters()[1], "CENTER", 39, 60 }, buttonFor("PADRSHOULDER").point)
-			assert.same({ "CENTER", clusters()[1], "CENTER", 39, 0 }, buttonFor("PADRTRIGGER").point)
-			assert.same({ "CENTER", clusters()[1], "CENTER", 39, -60 }, buttonFor("PADRSTICK").point)
+			assert.same({ "CENTER", clusters()[1], "CENTER", 29.6, 60 }, buttonFor("PADRSHOULDER").point)
+			assert.same({ "CENTER", clusters()[1], "CENTER", 29.6, 0 }, buttonFor("PADRTRIGGER").point)
+			assert.same({ "CENTER", clusters()[1], "CENTER", 29.6, -60 }, buttonFor("PADRSTICK").point)
+		end)
+
+		it("uses Standard on first load and after resetting either diamond view", function()
+			local function checkStandard()
+				local function x(key) return buttonFor(key).point[4] end
+				local size = ns.CROSSBAR_BUTTON_SIZE
+				local gap = x("PADRSHOULDER") - x("PADLSHOULDER") - size
+				assert.near(13.2, gap, 0.001)
+				assert.near(2 * gap, x("PADLSHOULDER") - x("PADDRIGHT") - size, 0.001)
+				assert.near(2 * gap, x("PAD3") - x("PADRSHOULDER") - size, 0.001)
+			end
+			w.bindings.PADLSHOULDER, w.bindings.PADRSHOULDER = "ACTIONBUTTON1", "ACTIONBUTTON1"
+			ns.RefreshCrossbar()
+			checkStandard()
+			ns.EditCrossbar()
+			for _, view in ipairs({ "active", "all" }) do
+				ns.SetCrossbarStyle(view)
+				bar.Outline.Space:Fire("OnClick")
+				assert.is_true(wow.entry(w.menu.root, "Standard").selected())
+				wow.entry(w.menu.root, "Wide").callback()
+				assert.equal(31.5, buttonFor("PADRSHOULDER").point[4])
+				for _, widget in ipairs(w.widgets) do
+					if widget.parent == bar.Outline and widget.text == "Reset placement" then widget:Fire("OnClick") end
+				end
+				checkStandard()
+			end
+		end)
+
+		it("restores grouped diamond spacing for L1/L2 without changing size, position or bindings", function()
+			w.cvars.GamePadEmulateShift, w.cvars.GamePadEmulateCtrl = "PADLSHOULDER", "PADLTRIGGER"
+			for key in pairs(ns.CROSSBAR) do w.bindings[key] = "ACTIONBUTTON1" end
+			w.bindings.PADLSTICK, w.bindings.PADRSTICK = "", ""
+			w.bindings["SHIFT-PADLSTICK"], w.bindings["SHIFT-PADRSTICK"] = "", ""
+			ns.db.socketPoints = { PAD1 = { 163, -32 }, PADRSHOULDER = { -24, 0 } }
+			ns.db.clusterScales = { 0.85 }
+			local bindings, original = CopyTable(w.bindings), bar.point
+			ns.EditCrossbar()
+			assert.equal("Spacing - Custom", bar.Outline.Space.text)
+			bar.Outline.Space:Fire("OnEnter")
+			assert.matches("Restore button positions", w.tooltip.text)
+			bar.Outline.Space:Fire("OnClick")
+			assert.is_nil(w.tooltip)
+			bar.Outline.Space:Fire("OnLeave")
+			wow.entry(w.menu.root, "Standard").callback()
+			assert.equal("Spacing - Standard", bar.Outline.Space.text)
+			assert.is_nil(ns.db.socketPoints)
+			assert.equal(0.85, clusters()[1].scale)
+			assert.same(original, bar.point)
+			assert.same(bindings, w.bindings)
+			local function distance(a, b)
+				local p, q = buttonFor(a).point, buttonFor(b).point
+				local outer = a == "PADDRIGHT" and b == "PADRSHOULDER" or a == "PADRTRIGGER" and b == "PAD3"
+				assert.near(outer and 72.4 or 59.2, math.abs(p[4] - q[4]), 0.001)
+			end
+			for _, path in ipairs({
+				{ "PADDLEFT", "PADDUP", "PADDRIGHT", "PADDDOWN", "PADDLEFT" },
+				{ "PAD3", "PAD4", "PAD2", "PAD1", "PAD3" },
+				{ "PADDRIGHT", "PADRSHOULDER", "PADRTRIGGER", "PAD3" },
+			}) do
+				for i = 2, #path do distance(path[i-1], path[i]) end
+			end
+			for _, option in ipairs({ { "Wide", 31.5 }, { "Compact", 26 } }) do
+				bar.Outline.Space:Fire("OnClick")
+				wow.entry(w.menu.root, option[1]).callback()
+				assert.equal(option[2], buttonFor("PADRTRIGGER").point[4])
+				assert.equal(32, buttonFor("PAD4").point[5])
+			end
+			ns.SetCrossbarStyle("strip")
+			bar.Outline.Space:Fire("OnClick")
+			wow.entry(w.menu.root, "Restore button positions").callback()
+			bar.Outline.Cancel:Fire("OnClick")
+			assert.is_nil(ns.db.diamondPitch)
+			assert.same({ 163, -32 }, ns.db.socketPoints.PAD1)
 		end)
 
 		it("give commands off the bars a face with a badge, and no cooldown or press", function()
@@ -262,6 +512,23 @@ describe("Crossbar", function()
 			assert.equal(button, button.Blink.parent)
 		end)
 
+		it("keeps active alerts steady when motion is reduced and resumes on request", function()
+			local button = buttonFor("PAD3")
+			w.procs[1953] = true
+			ns.RefreshCrossbar()
+			assert.is_true(button.Glow.Spin:IsPlaying())
+			ns.db.reduceMotion = true
+			ns.RefreshCrossbar()
+			assert.is_true(button.Glow:IsShown())
+			assert.is_false(button.Glow.Spin:IsPlaying())
+			assert.is_false(button.Glow.Breathe:IsPlaying())
+			bar.Pad:Fire("OnGamePadButtonDown", "PAD3")
+			assert.is_false(button.Blink:IsPlaying())
+			ns.db.reduceMotion = false
+			ns.RefreshCrossbar()
+			assert.is_true(button.Glow.Spin:IsPlaying())
+		end)
+
 		it("light a round gold glow with a spinning spark while the slot's spell is procced, a macro's too", function()
 			local button = buttonFor("PAD3") -- slot 61, spell 1953
 			local alert = button.Glow
@@ -349,6 +616,73 @@ describe("Crossbar", function()
 			assert.equal("1", button.Count:GetText())
 			assert.is_true(button.Icon.desaturated)
 			assert.equal(135808, button.Icon.texture)
+		end)
+
+		it("offers a non-color range marker that coexists with procs and clears on layer, slot and range changes", function()
+			local button = buttonFor("PAD3")
+			w.actions[61].inRange = false
+			w.procs[1953] = true
+			ns.RefreshCrossbar()
+			assert.is_nil(button.rangeMark)
+			ns.db.rangeMode = "mark"
+			ns.RefreshCrossbar()
+			local mark = button.rangeMark
+			assert.is_true(mark:IsShown())
+			assert.equal(button.Overlay, mark.parent)
+			assert.same(ns.IN_RANGE, button.Icon.vertexColor)
+			assert.is_true(button.Glow:IsShown())
+			w.combat = true
+			for _, value in ipairs({true, false, "unknown", false}) do
+				w.actions[61].inRange = value
+				if value == "unknown" then w.actions[61].inRange = nil end
+				bar:Fire("OnEvent", "ACTION_RANGE_CHECK_UPDATE", 61)
+				assert.equal(value == false, mark:IsShown())
+			end
+			w.held.shift = true
+			bar:Fire("OnEvent", "MODIFIER_STATE_CHANGED")
+			assert.is_false(mark:IsShown())
+			w.held.shift, w.combat = false, false
+			ns.db.rangeMode = "both"
+			ns.SetCrossbarStyle("grid")
+			assert.equal(mark, button.rangeMark)
+			assert.is_true(mark:IsShown())
+			assert.same(ns.OUT_OF_RANGE, button.Icon.vertexColor)
+			ns.db.rangeMode = "tint"
+			ns.RefreshCrossbar()
+			assert.is_false(mark:IsShown())
+			assert.same(ns.OUT_OF_RANGE, button.Icon.vertexColor)
+			ns.db.rangeMode = "both"
+			ns.RefreshCrossbar()
+			w.bindings.PAD3 = "JUMP"
+			ns.RefreshCrossbar()
+			assert.is_false(mark:IsShown())
+			assert.same(ns.IN_RANGE, button.Icon.vertexColor)
+			w.bindings.PAD3 = "ACTIONBUTTON1"
+			ns.RefreshCrossbar()
+			assert.is_false(mark:IsShown())
+		end)
+
+		it("keeps range feedback local to the action in every crossbar view", function()
+			ns.db.rangeMode = "both"
+			w.actions[61].inRange = false
+			w.bindings["SHIFT-PAD3"] = "ACTIONBUTTON3"
+			w.actions[3] = { kind = "spell", id = 312, inRange = true }
+			for view, style in pairs(ns.CROSSBAR_STYLES) do
+				ns.SetCrossbarStyle(view)
+				local base = buttonFor("PAD3")
+				assert.is_true(base.rangeMark:IsShown(), view)
+				assert.same(ns.OUT_OF_RANGE, base.Icon.vertexColor)
+				if style.all then
+					local second = buttonFor("PAD3", 2)
+					assert.is_false(second.rangeMark:IsShown(), view)
+					assert.same(ns.IN_RANGE, second.Icon.vertexColor)
+				end
+				w.actions[61].inRange = nil
+				bar:Fire("OnEvent", "ACTION_RANGE_CHECK_UPDATE", 61)
+				assert.is_false(base.rangeMark:IsShown(), view)
+				assert.same(ns.IN_RANGE, base.Icon.vertexColor)
+				w.actions[61].inRange = false
+			end
 		end)
 
 		it("turn red while the target is out of range, and plain again in range or with no range to check", function()
@@ -512,6 +846,39 @@ describe("Crossbar", function()
 			assert.equal(61, buttonFor("PAD1", 2).slot)
 		end)
 
+		it("keeps the trigger pair and follows all eight chords without moving secure clicks", function()
+			w.cvars.GamePadEmulateAlt = "PADLSHOULDER"
+			w.bindings["CTRL-SHIFT-PAD1"] = "ACTIONBUTTON1"
+			w.bindings["ALT-CTRL-SHIFT-PAD1"] = "MULTIACTIONBAR1BUTTON1"
+			ns.SetCrossbarMouse(true)
+			for _, view in ipairs({ "all", "rows", "stacked" }) do
+				ns.SetCrossbarStyle(view)
+				local target
+				for _, twin in ipairs(wow.widgets("Button", "SecureActionButtonTemplate")) do
+					if twin.scripts.OnEnter == buttonFor("PAD1", 4).tooltip then target = twin end
+				end
+				assert.equal(1, target:GetAttribute("", "action", "1"))
+				assert.equal(61, target:GetAttribute("alt-ctrl-shift-", "action", "1"))
+				w.combat = true
+				for _, layer in ipairs(ns.Layers()) do
+					local prefix = layer.prefix
+					w.held.shift = prefix:find("SHIFT") ~= nil
+					w.held.ctrl = prefix:find("CTRL") ~= nil
+					w.held.alt = prefix:find("ALT") ~= nil
+					bar:Fire("OnEvent", "MODIFIER_STATE_CHANGED")
+					local active = {}
+					for _, set in ipairs(clusters()) do
+						assert.equal(view == "all" and 0.85 or 1, set.scale)
+						if set.alpha == 1 then table.insert(active, set.prefix) end
+					end
+					assert.same({ prefix }, active)
+					assert.equal(w.held.alt and prefix or "CTRL-SHIFT-", clusters()[4].prefix)
+				end
+				w.held.shift, w.held.ctrl, w.held.alt, w.combat = false, false, false, false
+				wow.fire("PLAYER_REGEN_ENABLED")
+			end
+		end)
+
 		it("keeps each cluster centred on its slot whatever its scale", function()
 			local all = clusters()
 			local slot = ns.CROSSBAR_CLUSTERS[2]
@@ -557,6 +924,7 @@ describe("Crossbar", function()
 		end)
 
 		it("order the row by hand: left bumper and D-pad, face buttons and right bumper", function()
+			ns.SetCrossbarEmpty(true)
 			ns.SetCrossbarStyle("strip")
 			local xs = {}
 			for i, key in ipairs({ "PADLSHOULDER", "PADDLEFT", "PADDUP", "PADDRIGHT", "PADDDOWN", "PAD3", "PAD4", "PAD2", "PAD1", "PADRSHOULDER" }) do
@@ -570,6 +938,15 @@ describe("Crossbar", function()
 					assert.same({ "CENTER", clusters()[1], "CENTER", 0, 50 }, widget.point)
 				end
 			end
+		end)
+
+		it("packs only visible columns and keeps the same order on each layer", function()
+			w.bindings = { PAD3 = "ACTIONBUTTON1", ["SHIFT-PAD1"] = "MULTIACTIONBAR1BUTTON1" }
+			ns.SetCrossbarStyle("rows")
+			assert.equal("Base", label(1))
+			assert.equal(-24, buttonFor("PAD3").point[4])
+			assert.equal(24, buttonFor("PAD1", 2).point[4])
+			assert.equal(buttonFor("PAD3").point[4], buttonFor("PAD3", 2).point[4])
 		end)
 
 		it("keep the ghost row faint until a layer is held", function()
@@ -648,7 +1025,7 @@ describe("Crossbar", function()
 			ns.db.socketPoints = { PAD3 = { 1, 1 } }
 			local reset
 			for _, widget in ipairs(w.widgets) do
-				if widget.parent == bar.Outline and widget.text == "Reset layout" then reset = widget end
+				if widget.parent == bar.Outline and widget.text == "Reset placement" then reset = widget end
 			end
 			reset:Fire("OnClick")
 			assert.is_nil(ns.db["socketPoints.strip"])
@@ -670,6 +1047,7 @@ describe("Crossbar", function()
 			assert.is_true(buttonFor("PAD3").mouse)
 			assert.is_false(clusters()[1].mouse)
 			local x = buttonFor("PAD3") -- Action Bar 2, slot 1 on Base
+			w.cursor = "spell"
 			x:Fire("OnReceiveDrag")
 			assert.same({ 61 }, w.placed)
 			w.cursor = "spell"
@@ -814,6 +1192,7 @@ describe("Crossbar", function()
 			assert.same({ owner = twin, anchor = "ANCHOR_RIGHT", slot = 61, shown = true }, w.tooltip)
 			twin:Fire("OnLeave")
 			assert.is_nil(w.tooltip)
+			w.cursor = "spell"
 			twin:Fire("OnReceiveDrag")
 			assert.same({ 61 }, w.placed)
 			twin:Fire("OnDragStart")
@@ -870,14 +1249,14 @@ describe("Crossbar", function()
 			bar:Fire("OnDragStart")
 			bar.point = { "TOPLEFT", UIParent, "TOPLEFT", 300, -400 } -- where the client left it
 			bar:Fire("OnDragStop")
-			assert.same({ "TOPLEFT", "TOPLEFT", 300, -400 }, ns.db.crossbarPoint)
+			assert.same({ "TOPLEFT", "TOPLEFT", 300, -400 }, ns.db["crossbarPoint.active"])
 			ns.SetCrossbarLocked(true)
 			assert.is_false(bar.Outline:IsShown())
 		end)
 
 		it("takes the mouse only on its hint strip, leaving the frames under its empty space clickable", function()
 			wow.fire("PLAYER_ENTERING_WORLD")
-			assert.same({ 380, 380, 0, 310 }, LeanPadCrossbar.hitRect)
+			assert.same({ 460, 460, 0, 386 }, LeanPadCrossbar.hitRect)
 		end)
 
 		it("unlocks with Blizzard's Edit Mode and locks again when it closes", function()
@@ -958,35 +1337,35 @@ describe("Crossbar", function()
 
 			it("keeps where a button is dragged to, for every set, and resets the whole layout from the outline", function()
 				local x = buttonFor("PAD3")
-				x.cx, x.cy, set.cx, set.cy = 11, 21, 0, 0
+				x.cx, x.cy, set.cx, set.cy = 11, 16, 0, 0
 				x:Fire("OnDragStart")
 				x:Fire("OnDragStop")
-				assert.same({ 8, 24 }, ns.db.socketPoints.PAD3) -- on the grid; no neighbour near enough to pull
-				assert.same({ "CENTER", set, "CENTER", 8, 24 }, x.point)
+				assert.same({ 8, 16 }, ns.db.socketPoints.PAD3) -- on the grid; no neighbour near enough to pull
+				assert.same({ "CENTER", set, "CENTER", 8, 16 }, x.point)
 				ns.SetCrossbarStyle("all") -- the other sets, once shown, share the spot
-				assert.same({ "CENTER", clusters()[2], "CENTER", 8, 24 }, buttonFor("PAD3", 2).point)
-				x.cx, x.cy = 158, 10 -- nearly under Y and nearly level with B: pulled into Y's column and B's row
+				assert.same({ "CENTER", clusters()[2], "CENTER", 8, 16 }, buttonFor("PAD3", 2).point)
+				x.cx, x.cy = 100, 10 -- nearly under Y and nearly level with B: pulled into Y's column and B's row
 				x:Fire("OnDragStart")
 				x:Fire("OnDragStop")
-				assert.same({ ns.CROSSBAR.PAD4[1], ns.CROSSBAR.PAD2[2] }, ns.db.socketPoints.PAD3)
-				-- A dragged socket between the diamonds leaves the stack.
+				assert.same({ buttonFor("PAD4").point[4], buttonFor("PAD2").point[5] }, ns.db.socketPoints.PAD3)
+				-- Moving a socket leaves its neighbour in place.
 				w.bindings["SHIFT-PADRSHOULDER"], w.bindings["SHIFT-PADRSTICK"] = "ACTIONBUTTON1", "ACTIONBUTTON1"
 				ns.db.socketPoints.PADRSTICK = { 90, -90 }
 				bar:Fire("OnEvent", "UPDATE_BINDINGS")
 				wow.nextFrame()
-				assert.same({ "CENTER", set, "CENTER", 39, 0 }, buttonFor("PADRSHOULDER").point)
+				assert.same({ "CENTER", set, "CENTER", -29.6, 0 }, buttonFor("PADRSHOULDER").point)
 				assert.same({ "CENTER", set, "CENTER", 90, -90 }, buttonFor("PADRSTICK").point)
-				ns.db.crossbarPoint = { "TOPLEFT", "TOPLEFT", 300, -400 }
+				ns.db["crossbarPoint.all"] = { "TOPLEFT", "TOPLEFT", 300, -400 }
 				local reset
 				for _, widget in ipairs(w.widgets) do
-					if widget.parent == bar.Outline and widget.text == "Reset layout" then reset = widget end
+					if widget.parent == bar.Outline and widget.text == "Reset placement" then reset = widget end
 				end
 				reset:Fire("OnClick")
-				assert.is_nil(ns.db.crossbarPoint)
+				assert.is_nil(ns.db["crossbarPoint.all"])
 				assert.is_nil(ns.db.clusterPoints)
 				assert.is_nil(ns.db.clusterScales)
 				assert.is_nil(ns.db.socketPoints)
-				assert.same({ "BOTTOM", UIParent, "BOTTOM", 0, 60 }, bar.point)
+				assert.same({ "BOTTOM", UIParent, "BOTTOM", 0, 180 }, bar.point)
 				assert.same({ "CENTER", set, "CENTER", ns.CROSSBAR.PAD3[1], ns.CROSSBAR.PAD3[2] }, x.point)
 				assert.same({ "CENTER", bar, "CENTER", 0, 60 }, set.point)
 			end)

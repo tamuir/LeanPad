@@ -1,6 +1,6 @@
-## Interface: 120105, 16001
+## Interface: 120105, 120200, 16001
 ## Title: LeanPad
-## Notes: Lean controller play on WoW's native gamepad layer.
+## Notes: WoW controller setup, spell bindings and crossbar layouts for Xbox and PlayStation. Start with /lp setup.
 ## Author: tamui
 ## Version: @project-version@
 ## SavedVariables: LeanPadDB

@@ -36,12 +36,12 @@ const mirrorX = (x) => 2 * C - x;
 const el = (tag, attrs, inner = "") =>
 	`<${tag} ${Object.entries(attrs).map(([k, v]) => `${k}="${v}"`).join(" ")}${inner ? `>${inner}</${tag}>` : "/>"}`;
 
-function shoulders(lx, ly, w, h, trigger) {
+function shoulders(lx, ly, w) {
 	const shapes = [];
 	for (const flip of [false, true]) {
 		const x = flip ? mirrorX(lx + w) : lx;
-		shapes.push(el("rect", { x: flip ? x + 30 : x, y: ly - trigger, width: w - 30, height: h, rx: h / 2, fill: CORE, stroke: INK_SOFT, "stroke-width": 5 }));
-		shapes.push(el("rect", { x, y: ly, width: w, height: h * 0.8, rx: h * 0.4, fill: PART, stroke: INK, "stroke-width": 6 }));
+		shapes.push(el("rect", { x: flip ? x + 30 : x, y: ly - 48, width: w - 30, height: 36, rx: 18, fill: CORE, stroke: INK_SOFT, "stroke-width": 5 }));
+		shapes.push(el("rect", { x, y: ly, width: w, height: 32, rx: 16, fill: PART, stroke: INK, "stroke-width": 6 }));
 	}
 	return shapes.join("");
 }
@@ -80,7 +80,7 @@ const pads = {
 	PadPlayStation: {
 		viewBox: "150 420 1748 1200",
 		body: () => [
-			shoulders(392, 512, 240, 56, 34),
+			shoulders(392, 474, 240),
 			el("path", { d: mirrored([C, 560], [
 				[700, 560], [655, 560, 640, 528, 600, 520], [520, 500, 418, 506, 366, 566], [296, 646, 260, 770, 244, 912],
 				[226, 1070, 206, 1270, 214, 1410], [222, 1512, 276, 1584, 350, 1584], [424, 1584, 480, 1508, 548, 1386],
@@ -102,7 +102,7 @@ const pads = {
 	PadXbox: {
 		viewBox: "200 470 1648 1150",
 		body: () => [
-			shoulders(420, 574, 230, 52, 30),
+			shoulders(420, 528, 230),
 			el("path", { d: mirrored([C, 600], [
 				[820, 600], [760, 600, 700, 560, 610, 566], [520, 572, 440, 590, 404, 640], [370, 690, 350, 760, 330, 840],
 				[290, 1000, 250, 1180, 246, 1350], [244, 1470, 300, 1560, 380, 1572], [450, 1580, 520, 1500, 600, 1380],

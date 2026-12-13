@@ -46,17 +46,20 @@ local function stage(name, setUp, frame, extraBelow)
 	end)
 end
 
-local function settingsTab(index)
+local function settingsTab(key)
 	return function()
 		SlashCmdList.LEANPAD("settings")
-		LeanPadControllerFrame.Options.Tabs[index]:Click()
+		for _, tab in ipairs(LeanPadControllerFrame.Options.Tabs) do
+			if tab.key == key then return tab:Click() end
+		end
+		error("Missing LeanPad settings page " .. key)
 	end
 end
 
 -- The Dialogue tab's preview button, found by its label.
 local function previewButton()
 	for _, child in ipairs({ LeanPadControllerFrame.Options.Dialogue:GetChildren() }) do
-		if child.GetText and child:GetText() == "Show or hide" then return child end
+		if child.GetText and child:GetText() == "Toggle preview" then return child end
 	end
 end
 
@@ -67,15 +70,20 @@ StaticPopupDialogs.LEANPADSHOTS_DEMO = {
 
 local function tour()
 	if InCombatLockdown() then return say("leave combat first.") end
+	if pending then return say("wait for the current screenshot.") end
+	auto = false
 	steps = {}
-	stage("settings-controls", settingsTab(1), function() return LeanPadControllerFrame end)
-	stage("settings-dialogue", settingsTab(2), function() return LeanPadControllerFrame end)
+	local function frame() return LeanPadControllerFrame end
+	stage("character-setup", function() SlashCmdList.LEANPAD("setup") end, frame)
+	-- Visit Dialogue last so the preview control is visible.
+	for _, key in ipairs({ "Controls", "Targeting", "Cursor", "Crossbar", "Accessibility", "Recovery", "Dialogue" }) do
+		stage("settings-" .. (key == "Controls" and "device" or key:lower()), settingsTab(key), frame)
+	end
 	stage("dialogue-preview", function()
 		previewButton():Click()
-		LeanPadControllerFrame:Hide()
 	end, function() return LeanPadDialogue end)
 	stage("popup", function()
-		LeanPadDialogue:Hide()
+		LeanPadControllerFrame:Hide()
 		StaticPopup_Show("LEANPADSHOTS_DEMO")
 	end, function() return StaticPopup1 end, 50)
 	table.insert(steps, function()
